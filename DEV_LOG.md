@@ -59,3 +59,13 @@
 - 修改的主要文件：`API.md`、`DEV_LOG.md`。
 - 测试结果：API 自动化测试 12/12 通过；`git diff --check` 通过；文档共 489 行，符合文档文件不超过 500 行的要求。
 - 尚未解决的问题：单个项目响应的 `updateCount` 当前固定为 0，准确数量需使用项目列表接口；更新查询暂不支持分页；公网入口仍待配置 HTTPS。
+
+## 2026-08-10 11:49:28 CST
+
+- 当前时间：2026-08-10 11:49:28 CST
+- 本次处理的问题：为项目更新中心增加可分发的 Codex Skill、中英文 README，以及同时部署 Docker 服务并安装 Skill 的一键脚本，并发布到 GitHub。
+- 问题原因：原项目只能手动部署和调用 API，缺少标准 Skill 包、稳定的项目自动识别与 commit 去重客户端，也没有面向公开仓库的双语安装指引。
+- 解决方式：创建 `project-update-center` Skill 和无依赖 Node.js 客户端，按更新类型控制写作粒度；增加 `setup.sh` 自动生成安全配置、部署服务、创建/复用 Key、安装并验证 Skill；增加已有数据卷保护、可配置端口、Docker 构建上下文隔离和中英文文档；创建 GitHub 公开仓库并配置远程地址。
+- 修改的主要文件：`skill/project-update-center/`、`scripts/setup.sh`、`README.md`、`README.en.md`、`.dockerignore`、`.env.example`、`docker-compose.yml`、`test/skill-client.test.js`、`test/setup-script.test.js`、`test/api.test.js`。
+- 测试结果：自动化测试 17/17 连续三轮及最终验收通过；Vite 生产构建、Compose 配置和 `git diff --check` 通过；官方 Skill 校验通过；一键 Docker 部署、Skill 安装、0600 配置权限、远程 API 认证及健康检查验证通过；密钥扫描未发现真实凭据。
+- 尚未解决的问题：公网 NAS 入口仍为 HTTP；公开仓库暂未选择开源许可证；项目成员权限、更新分页和单项目 `updateCount` 汇总仍待后续完善。

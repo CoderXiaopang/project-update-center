@@ -20,8 +20,9 @@ before(async () => {
 });
 after(() => { db.close(); fs.rmSync(testDir, { recursive: true, force: true }); });
 
-describe('项目更新中心 API', () => {
+describe('项目更新中心 API', { concurrency: false }, () => {
   let token;
+  let adminId;
   let projectId;
   let apiKey;
   let updateId;
@@ -31,6 +32,10 @@ describe('项目更新中心 API', () => {
     assert.equal(response.status, 200);
     assert.equal(response.body.user.role, 'admin');
     token = response.body.token;
+    adminId = response.body.user.id;
+    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+    assert.equal(me.status, 200);
+    assert.equal(me.body.user.id, adminId);
   });
 
   test('可以创建项目', async () => {
@@ -110,9 +115,8 @@ describe('项目更新中心 API', () => {
   });
 
   test('管理员不能停用或降级自己', async () => {
-    const me = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
-    const disable = await request(app).patch(`/api/users/${me.body.user.id}`).set('Authorization', `Bearer ${token}`).send({ status: 'disabled' });
-    const demote = await request(app).patch(`/api/users/${me.body.user.id}`).set('Authorization', `Bearer ${token}`).send({ role: 'member' });
+    const disable = await request(app).patch(`/api/users/${adminId}`).set('Authorization', `Bearer ${token}`).send({ status: 'disabled' });
+    const demote = await request(app).patch(`/api/users/${adminId}`).set('Authorization', `Bearer ${token}`).send({ role: 'member' });
     assert.equal(disable.status, 400);
     assert.equal(demote.status, 400);
   });

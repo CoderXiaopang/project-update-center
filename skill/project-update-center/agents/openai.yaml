@@ -1,0 +1,4 @@
+interface:
+  display_name: "项目更新中心"
+  short_description: "自动识别项目，分类记录、查询并回溯每次代码与文档更新日志"
+  default_prompt: "使用 $project-update-center 为当前项目整理并提交一条已验证的更新记录。"
