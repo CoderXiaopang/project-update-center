@@ -1,92 +1,413 @@
-# 项目更新中心 API
+# 项目更新中心 API 文档
 
-基础地址：`http://localhost:3000/api`
+本文档面向需要通过脚本、CI/CD 或第三方服务管理项目和提交更新记录的开发者。当前 API 使用 JSON 通信，接口前缀为 `/api`。
 
-网页登录返回的 JWT 和页面创建的 API Key 均放在请求头：
+## 快速开始
 
-```http
-Authorization: Bearer <TOKEN 或 yd_xxx>
-Content-Type: application/json
+本地 Docker 默认地址：
+
+```text
+http://localhost:3000/api
 ```
 
-API Key 只在创建时返回一次。推荐每个调用方单独创建一个 Key，泄露后可独立撤销。
-
-## 认证与用户
-
-### 登录
+建议先定义基础地址，后续示例可直接复用：
 
 ```bash
-curl -X POST http://localhost:3000/api/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"admin@example.com","password":"admin123456"}'
+export API_BASE_URL='http://localhost:3000/api'
 ```
 
-### 创建用户（仅管理员）
+生产环境请改为实际域名，并使用 HTTPS，避免登录密码、JWT 或 API Key 通过明文网络传输。
 
-`POST /users`
+### 检查服务状态
+
+```bash
+curl "$API_BASE_URL/health"
+```
 
 ```json
 {
-  "name": "张明",
-  "email": "zhang@example.com",
-  "password": "password123",
-  "role": "member"
+  "status": "ok"
 }
 ```
+
+### 通用请求头
+
+除登录和健康检查外，其余接口都需要 Bearer 认证：
+
+```http
+Authorization: Bearer <JWT_TOKEN 或 API_KEY>
+Content-Type: application/json
+```
+
+- JWT：登录后获得，有效期 7 天，适合网页或短期调用。
+- API Key：以 `yd_` 开头，不自动过期，适合 CI/CD 和自动化脚本。
+- API Key 继承创建人的账号权限；账号停用后，该账号的 JWT 和 API Key 均不可用。
+- API Key 完整值只在创建时返回一次，请立即保存到密钥管理工具，不要提交到 Git。
+
+## 权限说明
+
+| 身份 | 能力 |
+| --- | --- |
+| 未认证调用方 | 仅能访问健康检查和登录接口 |
+| 普通成员 `member` | 查看、创建、修改项目；管理自己的 API Key；创建更新；修改或删除自己创建的更新 |
+| 管理员 `admin` | 拥有普通成员能力；管理用户；删除项目；修改或删除任意更新 |
+
+> 当前项目是团队共享空间，所有已认证用户都能查看全部项目及其更新记录，也能创建和修改项目。
+
+## 接口一览
+
+| 方法 | 路径 | 权限 | 用途 |
+| --- | --- | --- | --- |
+| `GET` | `/health` | 公开 | 健康检查 |
+| `POST` | `/auth/login` | 公开 | 登录并获取 JWT |
+| `GET` | `/auth/me` | 已认证 | 获取当前用户 |
+| `GET` | `/users` | 管理员 | 获取用户列表 |
+| `POST` | `/users` | 管理员 | 创建用户 |
+| `PATCH` | `/users/:id` | 管理员 | 修改用户 |
+| `GET` | `/api-keys` | 已认证 | 获取自己的 API Key 列表 |
+| `POST` | `/api-keys` | 已认证 | 创建 API Key |
+| `DELETE` | `/api-keys/:id` | Key 所有人 | 撤销 API Key |
+| `GET` | `/projects` | 已认证 | 获取项目列表 |
+| `POST` | `/projects` | 已认证 | 创建项目 |
+| `GET` | `/projects/:id` | 已认证 | 获取项目详情 |
+| `PATCH` | `/projects/:id` | 已认证 | 修改项目 |
+| `DELETE` | `/projects/:id` | 管理员 | 删除项目及其更新 |
+| `GET` | `/projects/:id/updates` | 已认证 | 查询项目更新记录 |
+| `POST` | `/projects/:id/updates` | 已认证 | 提交更新记录 |
+| `PATCH` | `/updates/:id` | 作者或管理员 | 修改更新记录 |
+| `DELETE` | `/updates/:id` | 作者或管理员 | 删除更新记录 |
+
+## 数据格式
+
+### 用户对象
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | number | 用户 ID |
+| `email` | string | 登录邮箱 |
+| `name` | string | 显示名称 |
+| `role` | string | `admin` 或 `member` |
+| `status` | string | `active` 或 `disabled` |
+| `createdAt` | string | 创建时间（UTC） |
+
+### 项目对象
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | number | 项目 ID |
+| `name` | string | 项目名称 |
+| `description` | string | 项目描述 |
+| `status` | string | `active` 或 `archived` |
+| `currentVersion` | string | 当前版本号 |
+| `createdBy` | number | 创建人 ID |
+| `createdAt` | string | 创建时间（UTC） |
+| `updatedAt` | string | 最后更新时间（UTC） |
+| `updateCount` | number | 更新记录数；项目列表接口返回准确汇总值 |
+
+### 更新记录对象
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | number | 更新记录 ID |
+| `projectId` | number | 所属项目 ID |
+| `type` | string | 更新类型，见下方枚举 |
+| `title` | string | 更新标题 |
+| `content` | string | 详细说明 |
+| `version` | string \| null | 对应版本号 |
+| `affectedScope` | string \| null | 影响范围 |
+| `createdVia` | string | `web`（JWT）或 `api`（API Key） |
+| `createdAt` | string | 创建时间（UTC） |
+| `author` | object | 作者的 `id`、`name` 和 `email` |
+
+时间字段当前采用 SQLite UTC 文本格式，例如 `2026-08-10 09:30:00`。
+
+### 更新类型枚举
+
+| 值 | 中文含义 | 典型用途 |
+| --- | --- | --- |
+| `feature` | 功能新增 | 新增业务功能或能力 |
+| `bugfix` | Bug 修复 | 修复缺陷或异常 |
+| `improvement` | 功能优化 | 改进已有流程或体验 |
+| `ui` | 界面调整 | UI、交互或样式修改 |
+| `performance` | 性能优化 | 提速、降低资源占用 |
+| `docs` | 文档更新 | 文档和说明变更 |
+| `config` | 配置变更 | 环境、部署或参数调整 |
+| `breaking` | 破坏性变更 | 存在不兼容影响的修改 |
+| `other` | 其他 | 不属于以上类型的更新 |
+
+## 认证接口
+
+### 登录
+
+`POST /auth/login`
+
+请求体：
+
+| 字段 | 必填 | 规则 |
+| --- | --- | --- |
+| `email` | 是 | 有效邮箱地址 |
+| `password` | 是 | 非空字符串 |
+
+```bash
+curl -X POST "$API_BASE_URL/auth/login" \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"<管理员密码>"}'
+```
+
+成功响应 `200`：
+
+```json
+{
+  "token": "<JWT_TOKEN>",
+  "user": {
+    "id": 1,
+    "email": "admin@example.com",
+    "name": "系统管理员",
+    "role": "admin",
+    "status": "active",
+    "createdAt": "2026-08-10 09:00:00"
+  }
+}
+```
+
+登录失败返回 `401`；账号被停用返回 `403`。
+
+### 获取当前用户
+
+`GET /auth/me`
+
+```bash
+curl "$API_BASE_URL/auth/me" \
+  -H 'Authorization: Bearer <JWT_TOKEN>'
+```
+
+成功响应 `200`：`{"user": <用户对象>}`。
+
+## 用户管理
+
+以下接口仅管理员可调用。
+
+### 获取用户列表
+
+`GET /users`
+
+```bash
+curl "$API_BASE_URL/users" \
+  -H 'Authorization: Bearer <JWT_TOKEN>'
+```
+
+成功响应 `200`：`{"users": [<用户对象>]}`。
+
+### 创建用户
+
+`POST /users`
+
+| 字段 | 必填 | 规则 |
+| --- | --- | --- |
+| `email` | 是 | 有效且未被占用的邮箱 |
+| `name` | 是 | 1～50 个字符 |
+| `password` | 是 | 至少 8 个字符 |
+| `role` | 否 | `admin` 或 `member`，默认 `member` |
+
+```bash
+curl -X POST "$API_BASE_URL/users" \
+  -H 'Authorization: Bearer <JWT_TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "email": "developer@example.com",
+    "name": "开发成员",
+    "password": "<至少8位密码>",
+    "role": "member"
+  }'
+```
+
+成功响应 `201`：`{"user": <用户对象>}`。邮箱重复返回 `409`。
+
+### 修改用户
+
+`PATCH /users/:id`
+
+请求体可按需提交 `name`、`role`、`status`、`password`：
+
+```bash
+curl -X PATCH "$API_BASE_URL/users/2" \
+  -H 'Authorization: Bearer <JWT_TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"新名称","status":"active"}'
+```
+
+- `role`：`admin` 或 `member`。
+- `status`：`active` 或 `disabled`。
+- `password`：至少 8 个字符。
+- 当前管理员不能停用自己，也不能降低自己的管理员权限。
+
+成功响应 `200`：`{"user": <用户对象>}`。
+
+## API Key 管理
+
+### 获取自己的 API Key
+
+`GET /api-keys`
+
+```bash
+curl "$API_BASE_URL/api-keys" \
+  -H 'Authorization: Bearer <JWT_TOKEN>'
+```
+
+成功响应 `200`：
+
+```json
+{
+  "keys": [
+    {
+      "id": 1,
+      "name": "生产环境部署",
+      "prefix": "yd_ab12cd34",
+      "lastUsedAt": null,
+      "createdAt": "2026-08-10 09:10:00"
+    }
+  ]
+}
+```
+
+列表不会返回完整 Key，只返回便于识别的前缀。
 
 ### 创建 API Key
 
 `POST /api-keys`
 
-```json
-{ "name": "GitHub Actions" }
+`name` 必填，长度为 1～50 个字符。
+
+```bash
+curl -X POST "$API_BASE_URL/api-keys" \
+  -H 'Authorization: Bearer <JWT_TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"GitHub Actions"}'
 ```
 
-## 项目
+成功响应 `201`：
 
-### 获取全部项目
+```json
+{
+  "key": {
+    "id": 2,
+    "name": "GitHub Actions",
+    "prefix": "yd_1a2b3c4d",
+    "value": "yd_<完整API_KEY，仅本次返回>"
+  }
+}
+```
+
+### 撤销 API Key
+
+`DELETE /api-keys/:id`
+
+只能撤销当前用户自己的 Key。成功返回 `204`，响应体为空；Key 不存在或已撤销返回 `404`。
+
+## 项目接口
+
+### 获取项目列表
 
 `GET /projects`
+
+```bash
+curl "$API_BASE_URL/projects" \
+  -H 'Authorization: Bearer <TOKEN>'
+```
+
+成功响应 `200`：`{"projects": [<项目对象>]}`，按最后更新时间倒序排列。
 
 ### 创建项目
 
 `POST /projects`
 
-```json
-{
-  "name": "星河商城",
-  "description": "面向用户的综合电商平台",
-  "currentVersion": "v1.0.0"
-}
+| 字段 | 必填 | 规则 |
+| --- | --- | --- |
+| `name` | 是 | 1～80 个字符 |
+| `description` | 否 | 最多 500 个字符，默认空字符串 |
+| `currentVersion` | 否 | 最多 30 个字符，默认 `v0.1.0` |
+
+```bash
+curl -X POST "$API_BASE_URL/projects" \
+  -H 'Authorization: Bearer <TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "name": "星河商城",
+    "description": "面向用户的综合电商平台",
+    "currentVersion": "v1.0.0"
+  }'
 ```
+
+成功响应 `201`：`{"project": <项目对象>}`。
+
+### 获取项目详情
+
+`GET /projects/:id`
+
+成功响应 `200`：`{"project": <项目对象>}`；项目不存在返回 `404`。
+
+> 当前单个项目的创建、详情和修改响应中，`updateCount` 固定为 `0`；需要准确数量时请使用项目列表接口。
 
 ### 修改项目
 
 `PATCH /projects/:id`
 
-按需提交 `name`、`description`、`currentVersion` 或 `status`。`status` 支持 `active` 和 `archived`。
+请求体可按需提交 `name`、`description`、`currentVersion` 或 `status`。`status` 支持 `active` 和 `archived`。
 
-### 删除项目（仅管理员）
+```bash
+curl -X PATCH "$API_BASE_URL/projects/1" \
+  -H 'Authorization: Bearer <TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"description":"新的项目说明","status":"active"}'
+```
+
+成功响应 `200`：`{"project": <项目对象>}`。
+
+### 删除项目
 
 `DELETE /projects/:id`
 
-删除项目时会同时删除该项目下的全部更新记录。
+仅管理员可调用。成功返回 `204`，响应体为空。
 
-## 更新记录
+> 删除项目会级联删除其全部更新记录，当前没有恢复接口。调用前请确认项目 ID。
 
-更新类型支持：`feature`、`bugfix`、`improvement`、`ui`、`performance`、`docs`、`config`、`breaking`、`other`。
+## 更新记录接口
 
-### 查询项目更新
+### 查询项目更新记录
 
-`GET /projects/:projectId/updates?type=bugfix&search=支付`
+`GET /projects/:id/updates`
 
-### 提交更新
+可选查询参数：
 
-`POST /projects/:projectId/updates`
+| 参数 | 说明 |
+| --- | --- |
+| `type` | 按更新类型精确筛选 |
+| `search` | 模糊搜索标题、正文或版本号 |
 
 ```bash
-curl -X POST http://localhost:3000/api/projects/1/updates \
-  -H 'Authorization: Bearer yd_请替换为你的APIKey' \
+curl --get "$API_BASE_URL/projects/1/updates" \
+  -H 'Authorization: Bearer <TOKEN>' \
+  --data-urlencode 'type=bugfix' \
+  --data-urlencode 'search=支付'
+```
+
+成功响应 `200`：`{"updates": [<更新记录对象>]}`。结果按创建时间倒序排列，最多返回 500 条，当前不支持分页。
+
+### 提交更新记录
+
+`POST /projects/:id/updates`
+
+| 字段 | 必填 | 规则 |
+| --- | --- | --- |
+| `type` | 是 | 必须是更新类型枚举之一 |
+| `title` | 是 | 1～120 个字符 |
+| `content` | 否 | 最多 3000 个字符，默认空字符串 |
+| `version` | 否 | 最多 30 个字符，可为 `null` |
+| `affectedScope` | 否 | 最多 120 个字符，可为 `null` |
+
+```bash
+curl -X POST "$API_BASE_URL/projects/1/updates" \
+  -H 'Authorization: Bearer <API_KEY>' \
   -H 'Content-Type: application/json' \
   -d '{
     "type": "feature",
@@ -97,11 +418,72 @@ curl -X POST http://localhost:3000/api/projects/1/updates \
   }'
 ```
 
-### 修改或删除更新
+成功响应 `201`：`{"update": <更新记录对象>}`。
 
-- `PATCH /updates/:id`：作者本人或管理员可修改。
-- `DELETE /updates/:id`：作者本人或管理员可删除。
+提交的版本高于项目当前版本时，项目的 `currentVersion` 会自动更新；补录较旧版本不会使当前版本回退。版本比较提取前三段数字，例如 `v2.4.0`。
 
-修改接口支持只提交需要变更的字段，不会清空未提交的标题、说明、版本或影响范围。
+### 修改更新记录
 
-成功创建返回 `201`，参数错误返回 `400`，认证失败返回 `401`，权限不足返回 `403`，资源不存在返回 `404`。
+`PATCH /updates/:id`
+
+作者本人或管理员可调用。请求体可按需提交 `type`、`title`、`content`、`version`、`affectedScope`，未提交的字段保持不变。
+
+```bash
+curl -X PATCH "$API_BASE_URL/updates/10" \
+  -H 'Authorization: Bearer <TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"修正后的标题","affectedScope":null}'
+```
+
+成功响应 `200`：`{"update": <更新记录对象>}`。非作者的普通成员调用返回 `403`。
+
+> 修改更新记录的 `version` 不会重新计算项目的 `currentVersion`。
+
+### 删除更新记录
+
+`DELETE /updates/:id`
+
+作者本人或管理员可调用。成功返回 `204`，响应体为空；记录不存在返回 `404`。
+
+## 错误响应
+
+错误统一返回 JSON：
+
+```json
+{
+  "error": "错误原因"
+}
+```
+
+| 状态码 | 含义 | 常见原因 |
+| --- | --- | --- |
+| `200` | 请求成功 | 查询或修改完成 |
+| `201` | 创建成功 | 用户、API Key、项目或更新已创建 |
+| `204` | 操作成功，无响应体 | 撤销 Key 或删除资源 |
+| `400` | 请求参数错误 | 字段缺失、长度或枚举不合法 |
+| `401` | 认证失败 | 未提供凭证、JWT 过期、Key 无效 |
+| `403` | 权限不足 | 非管理员、非记录作者、账号已停用 |
+| `404` | 资源不存在 | ID 错误、资源已删除或 Key 已撤销 |
+| `409` | 资源冲突 | 创建用户时邮箱已存在 |
+| `500` | 服务器内部错误 | 未处理的服务端异常 |
+
+单个 JSON 请求体最大为 1 MB。接口当前没有速率限制，也没有批量提交或分页接口。
+
+## 自动化调用示例
+
+首次接入时按以下顺序操作：管理员登录并取得 JWT，创建项目并记录 `project.id`，再创建 API Key 并安全保存 `key.value`。生产脚本只需使用 API Key 提交更新：
+
+```bash
+curl -X POST "$API_BASE_URL/projects/<PROJECT_ID>/updates" \
+  -H 'Authorization: Bearer <API_KEY>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "type":"bugfix",
+    "title":"修复登录超时问题",
+    "content":"调整会话刷新逻辑。",
+    "version":"v1.0.1",
+    "affectedScope":"用户认证"
+  }'
+```
+
+接入 CI/CD 时，建议把 `API_BASE_URL`、`PROJECT_ID` 和 `API_KEY` 保存为流水线环境变量或 Secret，并为不同调用方分别创建 Key，便于单独撤销和审计。
