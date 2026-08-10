@@ -1,9 +1,24 @@
-const TOKEN_KEY = 'iteration-book-token';
+const TOKEN_KEY = 'project-update-center-token';
+const LEGACY_TOKEN_KEY = 'iteration-book-token';
+
+function getToken() {
+  const current = localStorage.getItem(TOKEN_KEY);
+  if (current) return current;
+  const legacy = localStorage.getItem(LEGACY_TOKEN_KEY);
+  if (legacy) {
+    localStorage.setItem(TOKEN_KEY, legacy);
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
+  }
+  return legacy;
+}
 
 export const session = {
-  get: () => localStorage.getItem(TOKEN_KEY),
+  get: getToken,
   set: (token) => localStorage.setItem(TOKEN_KEY, token),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  clear: () => {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
+  },
 };
 
 export async function api(path, options = {}) {

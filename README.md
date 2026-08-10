@@ -1,4 +1,4 @@
-# 迭代簿
+# 项目更新中心
 
 一个面向团队和自动化脚本的项目更新记录管理平台。支持多项目时间线、更新分类、用户管理以及 API Key 调用。
 
@@ -17,7 +17,7 @@ docker compose up -d --build
 
 首次登录后建议立即修改 Docker 环境变量。管理员只会在数据库中不存在时自动创建，修改环境变量不会覆盖已有账号。
 
-数据保存在 Docker 命名卷 `iteration-book-data` 中，重建容器不会丢失。
+数据保存在 Docker 命名卷 `project-update-center-data` 中，重建容器不会丢失。
 
 ## 主要功能
 

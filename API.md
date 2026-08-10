@@ -1,4 +1,4 @@
-# 迭代簿 API
+# 项目更新中心 API
 
 基础地址：`http://localhost:3000/api`
 

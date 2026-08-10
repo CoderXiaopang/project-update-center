@@ -1,9 +1,9 @@
-name: iteration-book
+name: project-update-center
 
 services:
-  iteration-book:
+  project-update-center:
     build: .
-    container_name: iteration-book
+    container_name: project-update-center
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -12,9 +12,10 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123456}
       ADMIN_NAME: ${ADMIN_NAME:-系统管理员}
       JWT_SECRET: ${JWT_SECRET:-请在生产环境替换为随机长字符串}
-      DATABASE_PATH: /app/data/iteration-book.db
+      DATABASE_PATH: /app/data/project-update-center.db
     volumes:
-      - iteration-book-data:/app/data
+      - project-update-center-data:/app/data
 
 volumes:
-  iteration-book-data:
+  project-update-center-data:
+    name: project-update-center-data

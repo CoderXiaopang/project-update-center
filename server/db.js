@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const dbPath = process.env.DATABASE_PATH || path.resolve('data/iteration-book.db');
+const dbPath = process.env.DATABASE_PATH || path.resolve('data/project-update-center.db');
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
 export const db = new Database(dbPath);

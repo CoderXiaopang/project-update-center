@@ -29,3 +29,13 @@
 - 修改的主要文件：`src/App.jsx`、`src/components/Dashboard.jsx`、`src/components/ProjectSettingsModal.jsx`、`src/components/UpdateModal.jsx`、`src/styles.css`、`server/app.js`、`test/api.test.js`、`README.md`、`API.md`。
 - 测试结果：API 自动化测试 12/12 通过；Vite 生产构建与 `git diff --check` 通过；Docker 容器健康；浏览器完成项目资料修改、归档、更新说明修改、删除数据清理及桌面/375px 移动端回归，控制台无错误或警告。
 - 尚未解决的问题：暂无阻塞问题；项目空间仍为团队共享，尚未增加按项目分配成员的权限模型。
+
+## 2026-08-10 10:41:56 CST
+
+- 当前时间：2026-08-10 10:41:56 CST
+- 本次处理的问题：原产品名“迭代簿”不符合预期，需要统一更名为“项目更新中心”。
+- 问题原因：旧名称分散在页面品牌、浏览器标题、登录提示、接口文档、包名、Docker 服务和本地存储键中，直接改 Docker 卷与数据库名还会造成历史数据不可见。
+- 解决方式：统一替换全部对外品牌文案和工程标识；增加旧登录令牌自动迁移；将 Docker 项目、服务、容器、数据卷及数据库文件改为新名称，并在迁移时保留旧数据卷作为回滚副本；针对移动端长品牌名调整字号和间距，保持单行显示。
+- 修改的主要文件：`src/components/Sidebar.jsx`、`src/components/Login.jsx`、`src/components/ApiKeysView.jsx`、`src/App.jsx`、`src/api.js`、`src/styles.css`、`index.html`、`docker-compose.yml`、`Dockerfile`、`package.json`、`server/`、`README.md`、`API.md`。
+- 测试结果：API 自动化测试 12/12 通过；Vite 生产构建与 Compose 配置检查通过；新容器 `project-update-center` 健康；原项目 ID 1、版本 v2.4.0 和 4 条更新记录验证完整；桌面及 375px 移动端品牌显示正常且浏览器控制台无错误。
+- 尚未解决的问题：旧 Docker 数据卷 `iteration-book_iteration-book-data` 暂时保留用于回滚，确认新版本稳定后可另行清理；项目成员权限模型仍未实现。

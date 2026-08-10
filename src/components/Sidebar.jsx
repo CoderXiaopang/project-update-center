@@ -9,7 +9,7 @@ export default function Sidebar({ projects, selectedId, onSelect, onCreate, user
       <button className="mobile-menu" onClick={() => setOpen(true)} aria-label="打开导航"><Menu /></button>
       {open ? <div className="sidebar-scrim" onClick={() => setOpen(false)} /> : null}
       <aside className={`sidebar ${open ? 'is-open' : ''}`}>
-        <div className="brand"><span className="brand-mark"><BookOpen size={22} /></span><strong>迭代簿</strong><button className="sidebar-close" onClick={() => setOpen(false)} aria-label="关闭导航"><X /></button></div>
+        <div className="brand"><span className="brand-mark"><BookOpen size={22} /></span><strong>项目更新中心</strong><button className="sidebar-close" onClick={() => setOpen(false)} aria-label="关闭导航"><X /></button></div>
         <nav className="primary-nav" aria-label="主导航">
           <button className={view === 'dashboard' ? 'active' : ''} onClick={() => navigate('dashboard')}><FolderKanban size={19} />全部项目</button>
           {user.role === 'admin' ? <button className={view === 'users' ? 'active' : ''} onClick={() => navigate('users')}><Users size={19} />用户管理</button> : null}

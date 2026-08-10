@@ -33,7 +33,7 @@ export default function App() {
   async function createKey(name) { const data = await api('/api-keys', { method: 'POST', body: JSON.stringify({ name }) }); const list = await api('/api-keys'); setKeys(list.keys); return data.key; }
   async function deleteKey(id) { if (!window.confirm('确定撤销这个 API Key？使用它的脚本将立即失效。')) return; await api(`/api-keys/${id}`, { method: 'DELETE' }); setKeys((old) => old.filter((key) => key.id !== id)); notify('API Key 已撤销'); }
 
-  if (loading && !user) return <div className="boot-screen">正在启动迭代簿…</div>;
+  if (loading && !user) return <div className="boot-screen">正在启动项目更新中心…</div>;
   if (!user) return <Login onLogin={login} />;
   return <div className="app-shell"><Sidebar projects={projects} selectedId={selectedId} onSelect={setSelectedId} onCreate={() => setModal({ type: 'project' })} user={user} view={view} setView={setView} open={sidebarOpen} setOpen={setSidebarOpen} onLogout={logout} />
     {view === 'dashboard' ? <Dashboard project={selected} updates={updates} user={user} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} onCreateUpdate={() => setModal({ type: 'update' })} onProjectSettings={() => setModal({ type: 'projectSettings' })} onEditUpdate={(update) => setModal({ type: 'update', update })} onDeleteUpdate={deleteUpdate} loading={loading} /> : null}

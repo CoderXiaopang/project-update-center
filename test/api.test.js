@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 
-const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'iteration-book-'));
+const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'project-update-center-'));
 process.env.DATABASE_PATH = path.join(testDir, 'test.db');
 process.env.ADMIN_EMAIL = 'admin@test.local';
 process.env.ADMIN_PASSWORD = 'test-password';
@@ -20,7 +20,7 @@ before(async () => {
 });
 after(() => { db.close(); fs.rmSync(testDir, { recursive: true, force: true }); });
 
-describe('迭代簿 API', () => {
+describe('项目更新中心 API', () => {
   let token;
   let projectId;
   let apiKey;

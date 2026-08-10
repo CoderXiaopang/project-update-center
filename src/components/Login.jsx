@@ -19,7 +19,7 @@ export default function Login({ onLogin }) {
     <main className="login-page">
       <section className="login-panel">
         <div className="brand-mark large"><BookOpen size={28} /></div>
-        <h1>欢迎回到迭代簿</h1>
+        <h1>欢迎回到项目更新中心</h1>
         <p className="login-copy">集中记录每一次迭代，让项目的变化有迹可循。</p>
         <form onSubmit={submit} className="stack-form">
           <div className="form-field"><label htmlFor="login-email">邮箱</label><input id="login-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required /></div>
