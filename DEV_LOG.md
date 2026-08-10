@@ -39,3 +39,13 @@
 - 修改的主要文件：`src/components/Sidebar.jsx`、`src/components/Login.jsx`、`src/components/ApiKeysView.jsx`、`src/App.jsx`、`src/api.js`、`src/styles.css`、`index.html`、`docker-compose.yml`、`Dockerfile`、`package.json`、`server/`、`README.md`、`API.md`。
 - 测试结果：API 自动化测试 12/12 通过；Vite 生产构建与 Compose 配置检查通过；新容器 `project-update-center` 健康；原项目 ID 1、版本 v2.4.0 和 4 条更新记录验证完整；桌面及 375px 移动端品牌显示正常且浏览器控制台无错误。
 - 尚未解决的问题：旧 Docker 数据卷 `iteration-book_iteration-book-data` 暂时保留用于回滚，确认新版本稳定后可另行清理；项目成员权限模型仍未实现。
+
+## 2026-08-10 10:52:04 CST
+
+- 当前时间：2026-08-10 10:52:04 CST
+- 本次处理的问题：将项目同步到 NAS 并通过 NAS Docker 完成生产部署。
+- 问题原因：NAS 的 rsync 与默认 SFTP 写入策略拒绝目标路径，且生产环境需要独立的管理员密码、JWT 密钥和持久化数据卷。
+- 解决方式：将已提交源码打包并校验 SHA-256，通过兼容 SCP 协议上传到 `/home/quxiaopang/project-update-center`；清理 macOS 元数据；在 NAS 单独生成权限为 600 的 `.env`；使用 Docker Compose 构建并启动 `project-update-center` 容器和命名卷。
+- 修改的主要文件：`DEV_LOG.md`；NAS 部署目录 `/home/quxiaopang/project-update-center`，生产密钥未写入 Git。
+- 测试结果：NAS Docker 26.1.0 与 Compose 2.26.1 构建成功；容器状态 healthy；内部 `/api/health`、管理员登录、持久化卷和 `unless-stopped` 重启策略验证通过；外部 `http://nas2net.cn:3000/api/health` 返回 `{"status":"ok"}`。
+- 尚未解决的问题：当前公网入口为 HTTP，尚未配置 HTTPS 反向代理与 TLS 证书；旧本地 Docker 回滚卷仍保留；项目成员权限模型仍未实现。
