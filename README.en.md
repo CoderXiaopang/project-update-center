@@ -7,6 +7,7 @@ A self-hosted project changelog platform for tracking features, bug fixes, impro
 ## Features
 
 - Create, switch, archive, edit, and delete multiple projects
+- Share a project-scoped team task list with assignees, priorities, due dates, and status workflow
 - Filter and search updates by type, keyword, and version
 - Create, edit, and delete update records with author-aware permissions
 - Manage users and account status as an administrator
@@ -125,7 +126,7 @@ curl http://localhost:3000/api/health
 
 The default host port is `3000`; change `APP_PORT` in `.env` when needed. Data is stored in the `project-update-center-data` Docker volume and survives container rebuilds.
 
-Back up the volume before upgrading. Deleting a project also deletes all of its update records, and there is currently no restore endpoint.
+Back up the volume before upgrading. Deleting a project also deletes all of its update records and team tasks, and there is currently no restore endpoint.
 
 ## API
 

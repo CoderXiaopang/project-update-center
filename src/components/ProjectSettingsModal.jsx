@@ -20,7 +20,7 @@ export default function ProjectSettingsModal({ project, canDelete, onClose, onSu
   }
 
   async function remove() {
-    if (!window.confirm(`确定删除项目“${project.name}”？项目下的全部更新记录也会被永久删除。`)) return;
+    if (!window.confirm(`确定删除项目“${project.name}”？项目下的全部更新记录和团队待办也会被永久删除。`)) return;
     setLoading(true); setError('');
     try { await onDelete(); onClose(); }
     catch (err) { setError(err.message); setLoading(false); }
@@ -35,7 +35,7 @@ export default function ProjectSettingsModal({ project, canDelete, onClose, onSu
         <label>项目状态<select value={form.status} onChange={field('status')}><option value="active">运行中</option><option value="archived">已归档</option></select></label>
       </div>
       {error ? <p className="form-error" role="alert">{error}</p> : null}
-      {canDelete ? <section className="danger-zone"><div><strong>删除项目</strong><p>将同时删除项目下的全部更新记录，且无法恢复。</p></div><button type="button" className="danger-button" onClick={remove} disabled={loading}><Trash2 size={16} />删除项目</button></section> : null}
+      {canDelete ? <section className="danger-zone"><div><strong>删除项目</strong><p>将同时删除项目下的全部更新记录和团队待办，且无法恢复。</p></div><button type="button" className="danger-button" onClick={remove} disabled={loading}><Trash2 size={16} />删除项目</button></section> : null}
       <div className="modal-actions"><button type="button" className="ghost-button" onClick={onClose}>取消</button><button className="primary-button" disabled={loading}>{loading ? '保存中…' : '保存修改'}</button></div>
     </form>
   </Modal>;

@@ -14,6 +14,22 @@ export const UPDATE_TYPES = [
 
 export const typeOf = (value) => UPDATE_TYPES.find((item) => item.value === value) || UPDATE_TYPES.at(-1);
 
+export const TODO_STATUSES = [
+  { value: 'todo', label: '待处理' },
+  { value: 'in_progress', label: '进行中' },
+  { value: 'done', label: '已完成' },
+];
+
+export const TODO_PRIORITIES = [
+  { value: 'low', label: '低' },
+  { value: 'medium', label: '普通' },
+  { value: 'high', label: '高' },
+  { value: 'urgent', label: '紧急' },
+];
+
+export const todoStatusOf = (value) => TODO_STATUSES.find((item) => item.value === value) || TODO_STATUSES[0];
+export const todoPriorityOf = (value) => TODO_PRIORITIES.find((item) => item.value === value) || TODO_PRIORITIES[1];
+
 export function formatDate(value) {
   const date = new Date(`${value.replace(' ', 'T')}Z`);
   const today = new Date();

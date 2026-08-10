@@ -31,6 +31,25 @@ const updatePatchSchema = z.object({
   version: z.string().trim().max(30).optional().nullable(),
   affectedScope: z.string().trim().max(120).optional().nullable(),
 });
+const todoStatus = z.enum(['todo', 'in_progress', 'done']);
+const todoPriority = z.enum(['low', 'medium', 'high', 'urgent']);
+const todoDate = z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '截止日期格式应为 YYYY-MM-DD')]).optional().nullable();
+const todoSchema = z.object({
+  title: z.string().trim().min(1, '待办标题不能为空').max(120),
+  description: z.string().trim().max(1000).default(''),
+  status: todoStatus.default('todo'),
+  priority: todoPriority.default('medium'),
+  dueDate: todoDate,
+  assigneeId: z.number().int().positive().optional().nullable(),
+});
+const todoPatchSchema = z.object({
+  title: z.string().trim().min(1, '待办标题不能为空').max(120).optional(),
+  description: z.string().trim().max(1000).optional(),
+  status: todoStatus.optional(),
+  priority: todoPriority.optional(),
+  dueDate: todoDate,
+  assigneeId: z.number().int().positive().optional().nullable(),
+});
 
 function parse(schema, body, res) {
   const result = schema.safeParse(body);
@@ -42,11 +61,39 @@ function parse(schema, body, res) {
 }
 
 function projectRow(row) {
-  return { id: row.id, name: row.name, description: row.description, status: row.status, currentVersion: row.current_version, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at, updateCount: row.update_count ?? 0 };
+  return { id: row.id, name: row.name, description: row.description, status: row.status, currentVersion: row.current_version, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at, updateCount: row.update_count ?? 0, openTodoCount: row.open_todo_count ?? 0 };
 }
 
 function updateRow(row) {
   return { id: row.id, projectId: row.project_id, type: row.type, title: row.title, content: row.content, version: row.version, affectedScope: row.affected_scope, createdVia: row.created_via, createdAt: row.created_at, author: { id: row.created_by, name: row.author_name, email: row.author_email } };
+}
+
+function todoRow(row) {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    title: row.title,
+    description: row.description,
+    status: row.status,
+    priority: row.priority,
+    dueDate: row.due_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    creator: { id: row.created_by, name: row.creator_name, email: row.creator_email },
+    assignee: row.assignee_id ? { id: row.assignee_id, name: row.assignee_name, email: row.assignee_email } : null,
+  };
+}
+
+const todoSelect = `
+  SELECT todos.*, creator.name AS creator_name, creator.email AS creator_email,
+    assignee.name AS assignee_name, assignee.email AS assignee_email
+  FROM todos
+  JOIN users AS creator ON creator.id = todos.created_by
+  LEFT JOIN users AS assignee ON assignee.id = todos.assignee_id
+`;
+
+function validAssignee(id) {
+  return id == null || Boolean(db.prepare("SELECT id FROM users WHERE id = ? AND status = 'active'").get(id));
 }
 
 function isNewerVersion(candidate, current) {
@@ -82,6 +129,10 @@ export function createApp() {
   app.get('/api/users', authenticate, requireAdmin, (_req, res) => {
     const users = db.prepare('SELECT * FROM users ORDER BY created_at DESC').all().map(publicUser);
     res.json({ users });
+  });
+  app.get('/api/team-members', authenticate, (_req, res) => {
+    const members = db.prepare("SELECT id, name, email FROM users WHERE status = 'active' ORDER BY name COLLATE NOCASE, id").all();
+    res.json({ members });
   });
   app.post('/api/users', authenticate, requireAdmin, (req, res) => {
     const input = parse(z.object({ email: z.string().email(), name: z.string().trim().min(1).max(50), password: z.string().min(8, '密码至少 8 位'), role: z.enum(['admin', 'member']).default('member') }), req.body, res);
@@ -124,7 +175,12 @@ export function createApp() {
   });
 
   app.get('/api/projects', authenticate, (_req, res) => {
-    const rows = db.prepare(`SELECT projects.*, COUNT(updates.id) AS update_count FROM projects LEFT JOIN updates ON updates.project_id = projects.id GROUP BY projects.id ORDER BY projects.updated_at DESC`).all();
+    const rows = db.prepare(`
+      SELECT projects.*,
+        (SELECT COUNT(*) FROM updates WHERE updates.project_id = projects.id) AS update_count,
+        (SELECT COUNT(*) FROM todos WHERE todos.project_id = projects.id AND todos.status != 'done') AS open_todo_count
+      FROM projects ORDER BY projects.updated_at DESC
+    `).all();
     res.json({ projects: rows.map(projectRow) });
   });
   app.post('/api/projects', authenticate, (req, res) => {
@@ -149,6 +205,73 @@ export function createApp() {
   app.delete('/api/projects/:id', authenticate, requireAdmin, (req, res) => {
     const result = db.prepare('DELETE FROM projects WHERE id = ?').run(req.params.id);
     if (!result.changes) return res.status(404).json({ error: '项目不存在' });
+    res.status(204).end();
+  });
+
+  app.get('/api/projects/:id/todos', authenticate, (req, res) => {
+    if (!db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: '项目不存在' });
+    const query = parse(z.object({
+      status: todoStatus.optional(),
+      priority: todoPriority.optional(),
+      search: z.string().trim().max(120).optional(),
+    }), req.query, res);
+    if (!query) return;
+    const rows = db.prepare(`${todoSelect}
+      WHERE todos.project_id = @projectId
+        AND (@status IS NULL OR todos.status = @status)
+        AND (@priority IS NULL OR todos.priority = @priority)
+        AND (@search IS NULL OR todos.title LIKE @search OR todos.description LIKE @search)
+      ORDER BY CASE todos.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END,
+        CASE todos.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+        CASE WHEN todos.due_date IS NULL THEN 1 ELSE 0 END, todos.due_date, todos.updated_at DESC, todos.id DESC
+      LIMIT 500
+    `).all({
+      projectId: req.params.id,
+      status: query.status || null,
+      priority: query.priority || null,
+      search: query.search ? `%${query.search}%` : null,
+    });
+    res.json({ todos: rows.map(todoRow) });
+  });
+  app.post('/api/projects/:id/todos', authenticate, (req, res) => {
+    const input = parse(todoSchema, req.body, res);
+    if (!input) return;
+    if (!db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: '项目不存在' });
+    if (!validAssignee(input.assigneeId)) return res.status(400).json({ error: '负责人不存在或已停用' });
+    const result = db.prepare(`
+      INSERT INTO todos (project_id, title, description, status, priority, due_date, assignee_id, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(req.params.id, input.title, input.description, input.status, input.priority, input.dueDate || null, input.assigneeId || null, req.user.id);
+    db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(req.params.id);
+    const row = db.prepare(`${todoSelect} WHERE todos.id = ?`).get(result.lastInsertRowid);
+    res.status(201).json({ todo: todoRow(row) });
+  });
+  app.patch('/api/todos/:id', authenticate, (req, res) => {
+    const input = parse(todoPatchSchema, req.body, res);
+    if (!input) return;
+    const row = db.prepare('SELECT * FROM todos WHERE id = ?').get(req.params.id);
+    if (!row) return res.status(404).json({ error: '待办不存在' });
+    if (!validAssignee(input.assigneeId)) return res.status(400).json({ error: '负责人不存在或已停用' });
+    db.prepare(`
+      UPDATE todos SET title = ?, description = ?, status = ?, priority = ?, due_date = ?, assignee_id = ?, updated_at = datetime('now') WHERE id = ?
+    `).run(
+      input.title ?? row.title,
+      input.description ?? row.description,
+      input.status ?? row.status,
+      input.priority ?? row.priority,
+      input.dueDate === undefined ? row.due_date : input.dueDate || null,
+      input.assigneeId === undefined ? row.assignee_id : input.assigneeId,
+      row.id,
+    );
+    db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(row.project_id);
+    res.json({ todo: todoRow(db.prepare(`${todoSelect} WHERE todos.id = ?`).get(row.id)) });
+  });
+  app.delete('/api/todos/:id', authenticate, (req, res) => {
+    const row = db.prepare('SELECT * FROM todos WHERE id = ?').get(req.params.id);
+    if (!row) return res.status(404).json({ error: '待办不存在' });
+    if (req.user.role !== 'admin' && row.created_by !== req.user.id) return res.status(403).json({ error: '只能删除自己创建的待办' });
+    db.prepare('DELETE FROM todos WHERE id = ?').run(row.id);
+    db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(row.project_id);
     res.status(204).end();
   });
 

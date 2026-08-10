@@ -49,8 +49,8 @@ Content-Type: application/json
 | 身份 | 能力 |
 | --- | --- |
 | 未认证调用方 | 仅能访问健康检查和登录接口 |
-| 普通成员 `member` | 查看、创建、修改项目；管理自己的 API Key；创建更新；修改或删除自己创建的更新 |
-| 管理员 `admin` | 拥有普通成员能力；管理用户；删除项目；修改或删除任意更新 |
+| 普通成员 `member` | 查看、创建、修改项目；管理自己的 API Key；创建更新；修改或删除自己创建的更新；查看、创建和推进团队待办；删除自己创建的待办 |
+| 管理员 `admin` | 拥有普通成员能力；管理用户；删除项目；修改或删除任意更新及待办 |
 
 > 当前项目是团队共享空间，所有已认证用户都能查看全部项目及其更新记录，也能创建和修改项目。
 
@@ -64,6 +64,7 @@ Content-Type: application/json
 | `GET` | `/users` | 管理员 | 获取用户列表 |
 | `POST` | `/users` | 管理员 | 创建用户 |
 | `PATCH` | `/users/:id` | 管理员 | 修改用户 |
+| `GET` | `/team-members` | 已认证 | 获取可分配任务的启用成员 |
 | `GET` | `/api-keys` | 已认证 | 获取自己的 API Key 列表 |
 | `POST` | `/api-keys` | 已认证 | 创建 API Key |
 | `DELETE` | `/api-keys/:id` | Key 所有人 | 撤销 API Key |
@@ -72,6 +73,10 @@ Content-Type: application/json
 | `GET` | `/projects/:id` | 已认证 | 获取项目详情 |
 | `PATCH` | `/projects/:id` | 已认证 | 修改项目 |
 | `DELETE` | `/projects/:id` | 管理员 | 删除项目及其更新 |
+| `GET` | `/projects/:id/todos` | 已认证 | 查询项目团队待办 |
+| `POST` | `/projects/:id/todos` | 已认证 | 创建团队待办 |
+| `PATCH` | `/todos/:id` | 已认证 | 修改或推进团队待办 |
+| `DELETE` | `/todos/:id` | 创建人或管理员 | 删除团队待办 |
 | `GET` | `/projects/:id/updates` | 已认证 | 查询项目更新记录 |
 | `POST` | `/projects/:id/updates` | 已认证 | 提交更新记录 |
 | `PATCH` | `/updates/:id` | 作者或管理员 | 修改更新记录 |
@@ -103,6 +108,7 @@ Content-Type: application/json
 | `createdAt` | string | 创建时间（UTC） |
 | `updatedAt` | string | 最后更新时间（UTC） |
 | `updateCount` | number | 更新记录数；项目列表接口返回准确汇总值 |
+| `openTodoCount` | number | 未完成待办数；项目列表接口返回准确汇总值 |
 
 ### 更新记录对象
 
@@ -134,6 +140,20 @@ Content-Type: application/json
 | `config` | 配置变更 | 环境、部署或参数调整 |
 | `breaking` | 破坏性变更 | 存在不兼容影响的修改 |
 | `other` | 其他 | 不属于以上类型的更新 |
+
+### 团队待办对象
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` / `projectId` | number | 待办 ID / 所属项目 ID |
+| `title` | string | 待办标题 |
+| `description` | string | 任务说明 |
+| `status` | string | `todo`、`in_progress` 或 `done` |
+| `priority` | string | `low`、`medium`、`high` 或 `urgent` |
+| `dueDate` | string \| null | 截止日期，格式为 `YYYY-MM-DD` |
+| `assignee` | object \| null | 负责人 `id`、`name` 和 `email` |
+| `creator` | object | 创建人 `id`、`name` 和 `email` |
+| `createdAt` / `updatedAt` | string | 创建时间 / 最后修改时间（UTC） |
 
 ## 认证接口
 
@@ -242,6 +262,20 @@ curl -X PATCH "$API_BASE_URL/users/2" \
 - 当前管理员不能停用自己，也不能降低自己的管理员权限。
 
 成功响应 `200`：`{"user": <用户对象>}`。
+
+### 获取可分配的团队成员
+
+`GET /team-members`
+
+所有已认证用户可调用，仅返回状态为 `active` 的用户，适合填充待办负责人下拉列表。成功响应 `200`：
+
+```json
+{
+  "members": [
+    { "id": 1, "name": "系统管理员", "email": "admin@example.com" }
+  ]
+}
+```
 
 ## API Key 管理
 
@@ -369,7 +403,7 @@ curl -X PATCH "$API_BASE_URL/projects/1" \
 
 仅管理员可调用。成功返回 `204`，响应体为空。
 
-> 删除项目会级联删除其全部更新记录，当前没有恢复接口。调用前请确认项目 ID。
+> 删除项目会级联删除其全部更新记录和团队待办，当前没有恢复接口。调用前请确认项目 ID。
 
 ## 更新记录接口
 
@@ -444,6 +478,67 @@ curl -X PATCH "$API_BASE_URL/updates/10" \
 `DELETE /updates/:id`
 
 作者本人或管理员可调用。成功返回 `204`，响应体为空；记录不存在返回 `404`。
+
+## 团队待办接口
+
+待办属于具体项目，所有已认证成员共享查看并可修改内容或推进状态。删除权限仅限创建人或管理员。
+
+### 查询项目待办
+
+`GET /projects/:id/todos`
+
+支持 `status`、`priority` 精确筛选和 `search` 标题/说明模糊搜索，最多返回 500 条。示例：
+
+```bash
+curl --get "$API_BASE_URL/projects/1/todos" \
+  -H 'Authorization: Bearer <TOKEN>' \
+  --data-urlencode 'status=in_progress' \
+  --data-urlencode 'priority=high'
+```
+
+成功响应 `200`：`{"todos": [<团队待办对象>]}`。
+
+### 创建团队待办
+
+`POST /projects/:id/todos`
+
+`title` 必填，1～120 个字符；`description` 最多 1000 个字符。`status` 默认 `todo`，`priority` 默认 `medium`；`assigneeId` 必须是启用用户 ID，也可传 `null`；`dueDate` 使用 `YYYY-MM-DD` 或 `null`。
+
+```bash
+curl -X POST "$API_BASE_URL/projects/1/todos" \
+  -H 'Authorization: Bearer <TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "title":"整理发布检查清单",
+    "description":"确认文档、测试与回滚步骤",
+    "priority":"high",
+    "dueDate":"2026-08-12",
+    "assigneeId":2
+  }'
+```
+
+成功响应 `201`：`{"todo": <团队待办对象>}`。
+
+### 修改或推进待办
+
+`PATCH /todos/:id`
+
+所有已认证成员可按需提交 `title`、`description`、`status`、`priority`、`dueDate` 或 `assigneeId`，未提交字段保持不变。只推进状态时可提交：
+
+```bash
+curl -X PATCH "$API_BASE_URL/todos/10" \
+  -H 'Authorization: Bearer <TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"status":"done"}'
+```
+
+成功响应 `200`：`{"todo": <团队待办对象>}`。
+
+### 删除团队待办
+
+`DELETE /todos/:id`
+
+创建人或管理员可调用。成功返回 `204`；其他普通成员返回 `403`。
 
 ## 错误响应
 

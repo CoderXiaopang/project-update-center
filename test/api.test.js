@@ -26,6 +26,9 @@ describe('项目更新中心 API', { concurrency: false }, () => {
   let projectId;
   let apiKey;
   let updateId;
+  let memberToken;
+  let memberId;
+  let todoId;
 
   test('管理员可以登录', async () => {
     const response = await request(app).post('/api/auth/login').send({ email: 'admin@test.local', password: 'test-password' });
@@ -119,6 +122,67 @@ describe('项目更新中心 API', { concurrency: false }, () => {
     const demote = await request(app).patch(`/api/users/${adminId}`).set('Authorization', `Bearer ${token}`).send({ role: 'member' });
     assert.equal(disable.status, 400);
     assert.equal(demote.status, 400);
+  });
+
+  test('团队成员列表只返回启用中的用户', async () => {
+    const created = await request(app).post('/api/users').set('Authorization', `Bearer ${token}`).send({ name: '协作成员', email: 'collaborator@test.local', password: 'password123', role: 'member' });
+    assert.equal(created.status, 201);
+    memberId = created.body.user.id;
+    const login = await request(app).post('/api/auth/login').send({ email: 'collaborator@test.local', password: 'password123' });
+    memberToken = login.body.token;
+    const list = await request(app).get('/api/team-members').set('Authorization', `Bearer ${memberToken}`);
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.members.map((member) => member.name), ['协作成员', '系统管理员']);
+    assert.equal(list.body.members.some((member) => member.email === 'member@test.local'), false);
+  });
+
+  test('团队成员可以创建、查询和筛选项目待办', async () => {
+    const created = await request(app).post(`/api/projects/${projectId}/todos`).set('Authorization', `Bearer ${token}`).send({
+      title: '准备发布说明',
+      description: '整理本次版本的用户可见变化',
+      priority: 'high',
+      dueDate: '2026-08-12',
+      assigneeId: memberId,
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.todo.assignee.name, '协作成员');
+    assert.equal(created.body.todo.status, 'todo');
+    todoId = created.body.todo.id;
+
+    const list = await request(app).get(`/api/projects/${projectId}/todos?priority=high&search=发布`).set('Authorization', `Bearer ${memberToken}`);
+    assert.equal(list.status, 200);
+    assert.equal(list.body.todos.length, 1);
+    assert.equal(list.body.todos[0].title, '准备发布说明');
+
+    const projects = await request(app).get('/api/projects').set('Authorization', `Bearer ${token}`);
+    const project = projects.body.projects.find((item) => item.id === projectId);
+    assert.equal(project.openTodoCount, 1);
+  });
+
+  test('任意团队成员可以推进待办但不能删除他人创建的待办', async () => {
+    const patched = await request(app).patch(`/api/todos/${todoId}`).set('Authorization', `Bearer ${memberToken}`).send({ status: 'in_progress', description: '已经开始整理发布内容' });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.todo.status, 'in_progress');
+    assert.equal(patched.body.todo.description, '已经开始整理发布内容');
+    assert.equal(patched.body.todo.priority, 'high');
+
+    const forbidden = await request(app).delete(`/api/todos/${todoId}`).set('Authorization', `Bearer ${memberToken}`);
+    assert.equal(forbidden.status, 403);
+  });
+
+  test('待办接口校验日期和负责人', async () => {
+    const badDate = await request(app).post(`/api/projects/${projectId}/todos`).set('Authorization', `Bearer ${token}`).send({ title: '错误日期', dueDate: '08/12/2026' });
+    const disabledUser = db.prepare("SELECT id FROM users WHERE email = 'member@test.local'").get();
+    const badAssignee = await request(app).post(`/api/projects/${projectId}/todos`).set('Authorization', `Bearer ${token}`).send({ title: '错误负责人', assigneeId: disabledUser.id });
+    assert.equal(badDate.status, 400);
+    assert.equal(badAssignee.status, 400);
+  });
+
+  test('创建人可以删除待办', async () => {
+    const removed = await request(app).delete(`/api/todos/${todoId}`).set('Authorization', `Bearer ${token}`);
+    assert.equal(removed.status, 204);
+    const list = await request(app).get(`/api/projects/${projectId}/todos`).set('Authorization', `Bearer ${token}`);
+    assert.equal(list.body.todos.length, 0);
   });
 
   test('无认证请求会被拒绝', async () => {

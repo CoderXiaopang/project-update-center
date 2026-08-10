@@ -57,8 +57,24 @@ export function initializeDatabase() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS todos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'todo' CHECK(status IN ('todo', 'in_progress', 'done')),
+      priority TEXT NOT NULL DEFAULT 'medium' CHECK(priority IN ('low', 'medium', 'high', 'urgent')),
+      due_date TEXT,
+      assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_by INTEGER NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_updates_project_created ON updates(project_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_updates_type ON updates(type);
+    CREATE INDEX IF NOT EXISTS idx_todos_project_status ON todos(project_id, status, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_todos_assignee ON todos(assignee_id);
   `);
 
   const adminEmail = (process.env.ADMIN_EMAIL || 'admin@example.com').toLowerCase();
@@ -71,5 +87,5 @@ export function initializeDatabase() {
 }
 
 export function resetDatabaseForTests() {
-  db.exec('DELETE FROM updates; DELETE FROM projects; DELETE FROM api_keys; DELETE FROM users;');
+  db.exec('DELETE FROM todos; DELETE FROM updates; DELETE FROM projects; DELETE FROM api_keys; DELETE FROM users;');
 }

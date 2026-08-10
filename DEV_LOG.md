@@ -69,3 +69,13 @@
 - 修改的主要文件：`skill/project-update-center/`、`scripts/setup.sh`、`README.md`、`README.en.md`、`.dockerignore`、`.env.example`、`docker-compose.yml`、`test/skill-client.test.js`、`test/setup-script.test.js`、`test/api.test.js`。
 - 测试结果：自动化测试 17/17 连续三轮及最终验收通过；Vite 生产构建、Compose 配置和 `git diff --check` 通过；官方 Skill 校验通过；一键 Docker 部署、Skill 安装、0600 配置权限、远程 API 认证及健康检查验证通过；密钥扫描未发现真实凭据。
 - 尚未解决的问题：公网 NAS 入口仍为 HTTP；公开仓库暂未选择开源许可证；项目成员权限、更新分页和单项目 `updateCount` 汇总仍待后续完善。
+
+## 2026-08-10 13:55:11 CST
+
+- 当前时间：2026-08-10 13:55:11 CST
+- 本次处理的问题：增加每个项目共用的团队 TodoList，支持团队成员在同一项目内查看、分配和推进任务。
+- 问题原因：原系统只管理项目更新记录，没有项目级备忘与协作任务模型，也缺少负责人、优先级、截止日期和状态流转能力。
+- 解决方式：新增项目待办数据表和 REST CRUD 接口，接入启用用户作为负责人；所有成员可创建和编辑待办，创建人或管理员可删除；项目工作台增加“团队待办”页签、状态统计、搜索筛选、快速流转和响应式新增/编辑界面；同步补充中英文 README、API 文档和设计规范。
+- 修改的主要文件：`server/db.js`、`server/app.js`、`src/App.jsx`、`src/components/TodoList.jsx`、`src/components/TodoModal.jsx`、`src/components/Dashboard.jsx`、`src/styles.css`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`。
+- 测试结果：自动化测试 22/22 通过；Vite 生产构建、Compose 配置、`git diff --check`、Node 语法检查和生产依赖审计通过；Docker 容器 healthy 且待办表迁移成功；浏览器完成空状态、新建、负责人分配、状态流转、搜索、优先级筛选、编辑、完成和删除回归，1440×1024 与 375×812 均无横向溢出，控制台无错误或警告。
+- 尚未解决的问题：项目仍采用全部已认证用户共享的团队空间，尚未实现按项目单独配置成员和访问权限；公网 NAS 入口仍为 HTTP。
