@@ -1,0 +1,11 @@
+# 开发日志
+
+## 2026-08-10 10:07:20 CST
+
+- 当前时间：2026-08-10 10:07:20 CST
+- 本次处理的问题：从零实现项目更新记录管理 Web 应用，增加用户管理、API Key 和 Docker 部署。
+- 问题原因：目录仅有空 Git 仓库，尚无前后端、数据库、认证、接口与部署配置。
+- 解决方式：使用 React + Vite 构建响应式工作台；Express + SQLite 提供 JWT/API Key 双认证 REST API；加入管理员用户管理、项目和更新记录 CRUD、分类筛选、搜索、版本保护与 Docker Compose 持久化。
+- 修改的主要文件：`src/`、`server/`、`test/api.test.js`、`Dockerfile`、`docker-compose.yml`、`API.md`、`README.md`、`design-system/default/MASTER.md`。
+- 测试结果：Node API 测试 9/9 通过；Vite 生产构建通过；Docker 容器健康；npm 生产依赖审计 0 漏洞；浏览器验证桌面 1440×1024、移动 375×812、登录/筛选/弹窗/用户/API Key 流程通过，控制台无错误或警告。
+- 尚未解决的问题：暂无阻塞问题；当前为共享项目空间，暂未实现按项目成员分配访问权限。
