@@ -24,6 +24,13 @@ const updateSchema = z.object({
   version: z.string().trim().max(30).optional().nullable(),
   affectedScope: z.string().trim().max(120).optional().nullable(),
 });
+const updatePatchSchema = z.object({
+  type: z.enum(['feature', 'bugfix', 'improvement', 'ui', 'performance', 'docs', 'config', 'breaking', 'other']).optional(),
+  title: z.string().trim().min(1, '更新标题不能为空').max(120).optional(),
+  content: z.string().trim().max(3000).optional(),
+  version: z.string().trim().max(30).optional().nullable(),
+  affectedScope: z.string().trim().max(120).optional().nullable(),
+});
 
 function parse(schema, body, res) {
   const result = schema.safeParse(body);
@@ -172,7 +179,7 @@ export function createApp() {
     res.status(201).json({ update: updateRow(row) });
   });
   app.patch('/api/updates/:id', authenticate, (req, res) => {
-    const input = parse(updateSchema.partial(), req.body, res);
+    const input = parse(updatePatchSchema, req.body, res);
     if (!input) return;
     const row = db.prepare('SELECT * FROM updates WHERE id = ?').get(req.params.id);
     if (!row) return res.status(404).json({ error: '更新记录不存在' });

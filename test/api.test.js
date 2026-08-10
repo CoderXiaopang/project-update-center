@@ -24,6 +24,7 @@ describe('迭代簿 API', () => {
   let token;
   let projectId;
   let apiKey;
+  let updateId;
 
   test('管理员可以登录', async () => {
     const response = await request(app).post('/api/auth/login').send({ email: 'admin@test.local', password: 'test-password' });
@@ -50,6 +51,7 @@ describe('迭代簿 API', () => {
     const created = await request(app).post(`/api/projects/${projectId}/updates`).set('Authorization', `Bearer ${apiKey}`).send({ type: 'feature', title: '新增测试能力', content: '验证 API Key 调用', version: 'v1.1.0', affectedScope: '测试' });
     assert.equal(created.status, 201);
     assert.equal(created.body.update.createdVia, 'api');
+    updateId = created.body.update.id;
     const list = await request(app).get(`/api/projects/${projectId}/updates?type=feature`).set('Authorization', `Bearer ${token}`);
     assert.equal(list.status, 200);
     assert.equal(list.body.updates.length, 1);
@@ -70,6 +72,33 @@ describe('迭代簿 API', () => {
     assert.equal(patched.status, 200);
     assert.equal(patched.body.project.description, '接口测试');
     assert.equal(patched.body.project.currentVersion, 'v1.2.0');
+  });
+
+  test('可以编辑更新且不会清空未提交的说明', async () => {
+    const patched = await request(app).patch(`/api/updates/${updateId}`).set('Authorization', `Bearer ${token}`).send({ title: '修改后的更新标题' });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.update.title, '修改后的更新标题');
+    assert.equal(patched.body.update.content, '验证 API Key 调用');
+  });
+
+  test('可以删除更新记录', async () => {
+    const removed = await request(app).delete(`/api/updates/${updateId}`).set('Authorization', `Bearer ${token}`);
+    assert.equal(removed.status, 204);
+    const list = await request(app).get(`/api/projects/${projectId}/updates?type=feature`).set('Authorization', `Bearer ${token}`);
+    assert.equal(list.body.updates.length, 0);
+  });
+
+  test('管理员可以修改并删除项目', async () => {
+    const created = await request(app).post('/api/projects').set('Authorization', `Bearer ${token}`).send({ name: '待维护项目', description: '原描述' });
+    const patched = await request(app).patch(`/api/projects/${created.body.project.id}`).set('Authorization', `Bearer ${token}`).send({ name: '已修改项目', description: '新描述', status: 'archived' });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.project.name, '已修改项目');
+    assert.equal(patched.body.project.description, '新描述');
+    assert.equal(patched.body.project.status, 'archived');
+    const removed = await request(app).delete(`/api/projects/${created.body.project.id}`).set('Authorization', `Bearer ${token}`);
+    assert.equal(removed.status, 204);
+    const missing = await request(app).get(`/api/projects/${created.body.project.id}`).set('Authorization', `Bearer ${token}`);
+    assert.equal(missing.status, 404);
   });
 
   test('管理员可以创建和停用用户', async () => {

@@ -60,6 +60,18 @@ curl -X POST http://localhost:3000/api/auth/login \
 }
 ```
 
+### 修改项目
+
+`PATCH /projects/:id`
+
+按需提交 `name`、`description`、`currentVersion` 或 `status`。`status` 支持 `active` 和 `archived`。
+
+### 删除项目（仅管理员）
+
+`DELETE /projects/:id`
+
+删除项目时会同时删除该项目下的全部更新记录。
+
 ## 更新记录
 
 更新类型支持：`feature`、`bugfix`、`improvement`、`ui`、`performance`、`docs`、`config`、`breaking`、`other`。
@@ -89,5 +101,7 @@ curl -X POST http://localhost:3000/api/projects/1/updates \
 
 - `PATCH /updates/:id`：作者本人或管理员可修改。
 - `DELETE /updates/:id`：作者本人或管理员可删除。
+
+修改接口支持只提交需要变更的字段，不会清空未提交的标题、说明、版本或影响范围。
 
 成功创建返回 `201`，参数错误返回 `400`，认证失败返回 `401`，权限不足返回 `403`，资源不存在返回 `404`。
