@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, session } from './api.js';
+import { updateDateBounds } from './constants.js';
 import ApiKeysView from './components/ApiKeysView.jsx';
 import Dashboard from './components/Dashboard.jsx';
 import Login from './components/Login.jsx';
@@ -11,12 +12,12 @@ import UpdateModal from './components/UpdateModal.jsx';
 import UsersView from './components/UsersView.jsx';
 
 export default function App() {
-  const [user, setUser] = useState(null); const [projects, setProjects] = useState([]); const [selectedId, setSelectedId] = useState(null); const [updates, setUpdates] = useState([]); const [todos, setTodos] = useState([]); const [members, setMembers] = useState([]); const [users, setUsers] = useState([]); const [keys, setKeys] = useState([]); const [view, setView] = useState('dashboard'); const [section, setSection] = useState('updates'); const [filter, setFilter] = useState(''); const [search, setSearch] = useState(''); const [loading, setLoading] = useState(true); const [todoLoading, setTodoLoading] = useState(false); const [modal, setModal] = useState(null); const [sidebarOpen, setSidebarOpen] = useState(false); const [notice, setNotice] = useState('');
+  const [user, setUser] = useState(null); const [projects, setProjects] = useState([]); const [selectedId, setSelectedId] = useState(null); const [updates, setUpdates] = useState([]); const [todos, setTodos] = useState([]); const [members, setMembers] = useState([]); const [users, setUsers] = useState([]); const [keys, setKeys] = useState([]); const [view, setView] = useState('dashboard'); const [section, setSection] = useState('updates'); const [filter, setFilter] = useState(''); const [dateFilter, setDateFilter] = useState({ preset: 'all', from: '', to: '' }); const [search, setSearch] = useState(''); const [loading, setLoading] = useState(true); const [todoLoading, setTodoLoading] = useState(false); const [modal, setModal] = useState(null); const [sidebarOpen, setSidebarOpen] = useState(false); const [notice, setNotice] = useState('');
   const selected = projects.find((item) => item.id === selectedId) || null;
   const notify = (message) => { setNotice(message); setTimeout(() => setNotice(''), 2800); };
 
   const loadProjects = useCallback(async () => { const data = await api('/projects'); setProjects(data.projects); setSelectedId((old) => data.projects.some((p) => p.id === old) ? old : data.projects[0]?.id ?? null); }, []);
-  const loadUpdates = useCallback(async () => { if (!selectedId) { setUpdates([]); return; } setLoading(true); try { const query = new URLSearchParams(); if (filter) query.set('type', filter); if (search.trim()) query.set('search', search.trim()); const data = await api(`/projects/${selectedId}/updates?${query}`); setUpdates(data.updates); } finally { setLoading(false); } }, [selectedId, filter, search]);
+  const loadUpdates = useCallback(async () => { if (!selectedId) { setUpdates([]); return; } setLoading(true); try { const query = new URLSearchParams(); if (filter) query.set('type', filter); if (search.trim()) query.set('search', search.trim()); Object.entries(updateDateBounds(dateFilter)).forEach(([key, value]) => query.set(key, value)); const data = await api(`/projects/${selectedId}/updates?${query}`); setUpdates(data.updates); } finally { setLoading(false); } }, [selectedId, filter, dateFilter, search]);
   const loadTodos = useCallback(async () => { if (!selectedId) { setTodos([]); return; } setTodoLoading(true); try { const data = await api(`/projects/${selectedId}/todos`); setTodos(data.todos); } finally { setTodoLoading(false); } }, [selectedId]);
 
   useEffect(() => { if (!session.get()) { setLoading(false); return; } Promise.all([api('/auth/me'), api('/projects')]).then(([me, list]) => { setUser(me.user); setProjects(list.projects); setSelectedId(list.projects[0]?.id ?? null); }).catch(() => session.clear()).finally(() => setLoading(false)); }, []);
@@ -43,7 +44,7 @@ export default function App() {
   if (loading && !user) return <div className="boot-screen">正在启动项目更新中心…</div>;
   if (!user) return <Login onLogin={login} />;
   return <div className="app-shell"><Sidebar projects={projects} selectedId={selectedId} onSelect={setSelectedId} onCreate={() => setModal({ type: 'project' })} user={user} view={view} setView={setView} open={sidebarOpen} setOpen={setSidebarOpen} onLogout={logout} />
-    {view === 'dashboard' ? <Dashboard project={selected} updates={updates} todos={todos} user={user} section={section} setSection={setSection} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} onCreateUpdate={() => setModal({ type: 'update' })} onCreateTodo={() => setModal({ type: 'todo' })} onProjectSettings={() => setModal({ type: 'projectSettings' })} onEditUpdate={(update) => setModal({ type: 'update', update })} onDeleteUpdate={deleteUpdate} onEditTodo={(todo) => setModal({ type: 'todo', todo })} onDeleteTodo={deleteTodo} onTodoStatusChange={changeTodoStatus} loading={loading} todoLoading={todoLoading} /> : null}
+    {view === 'dashboard' ? <Dashboard project={selected} updates={updates} todos={todos} user={user} section={section} setSection={setSection} filter={filter} setFilter={setFilter} dateFilter={dateFilter} setDateFilter={setDateFilter} search={search} setSearch={setSearch} onCreateUpdate={() => setModal({ type: 'update' })} onCreateTodo={() => setModal({ type: 'todo' })} onProjectSettings={() => setModal({ type: 'projectSettings' })} onEditUpdate={(update) => setModal({ type: 'update', update })} onDeleteUpdate={deleteUpdate} onEditTodo={(todo) => setModal({ type: 'todo', todo })} onDeleteTodo={deleteTodo} onTodoStatusChange={changeTodoStatus} loading={loading} todoLoading={todoLoading} /> : null}
     {view === 'users' ? <UsersView users={users} onCreate={createUser} onToggle={toggleUser} /> : null}
     {view === 'apiKeys' ? <ApiKeysView keys={keys} onCreate={createKey} onDelete={deleteKey} /> : null}
     {modal?.type === 'project' ? <ProjectModal onClose={() => setModal(null)} onSubmit={createProject} /> : null}

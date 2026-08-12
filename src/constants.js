@@ -14,6 +14,41 @@ export const UPDATE_TYPES = [
 
 export const typeOf = (value) => UPDATE_TYPES.find((item) => item.value === value) || UPDATE_TYPES.at(-1);
 
+export const UPDATE_DATE_PRESETS = [
+  { value: 'all', label: '全部日期' },
+  { value: 'today', label: '今天' },
+  { value: 'last7', label: '近 7 天' },
+  { value: 'last30', label: '近 30 天' },
+  { value: 'month', label: '本月' },
+  { value: 'custom', label: '自定义日期' },
+];
+
+function localDay(value) {
+  if (!value) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+export function updateDateBounds(filter, now = new Date()) {
+  if (filter.preset === 'all') return {};
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  let start;
+  if (filter.preset === 'today') start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (filter.preset === 'last7') start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+  if (filter.preset === 'last30') start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+  if (filter.preset === 'month') start = new Date(now.getFullYear(), now.getMonth(), 1);
+  if (filter.preset === 'custom') {
+    start = localDay(filter.from);
+    const customEnd = localDay(filter.to);
+    if (customEnd) customEnd.setDate(customEnd.getDate() + 1);
+    return {
+      ...(start ? { createdFrom: start.toISOString() } : {}),
+      ...(customEnd ? { createdBefore: customEnd.toISOString() } : {}),
+    };
+  }
+  return { createdFrom: start.toISOString(), createdBefore: end.toISOString() };
+}
+
 export const TODO_STATUSES = [
   { value: 'todo', label: '待处理' },
   { value: 'in_progress', label: '进行中' },

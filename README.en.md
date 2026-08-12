@@ -8,7 +8,7 @@ A self-hosted project changelog platform for tracking features, bug fixes, impro
 
 - Create, switch, archive, edit, and delete multiple projects
 - Share a project-scoped team task list with assignees, priorities, due dates, and status workflow
-- Filter and search updates by type, keyword, and version
+- Filter and search updates by every update type, keyword, date range, and version
 - Create, edit, and delete update records with author-aware permissions
 - Manage users and account status as an administrator
 - Authenticate with JWTs or revocable API keys

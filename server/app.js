@@ -31,6 +31,12 @@ const updatePatchSchema = z.object({
   version: z.string().trim().max(30).optional().nullable(),
   affectedScope: z.string().trim().max(120).optional().nullable(),
 });
+const updateQuerySchema = z.object({
+  type: z.enum(['feature', 'bugfix', 'improvement', 'ui', 'performance', 'docs', 'config', 'breaking', 'other']).optional(),
+  search: z.string().trim().max(120).optional(),
+  createdFrom: z.string().datetime({ offset: true }).optional(),
+  createdBefore: z.string().datetime({ offset: true }).optional(),
+});
 const todoStatus = z.enum(['todo', 'in_progress', 'done']);
 const todoPriority = z.enum(['low', 'medium', 'high', 'urgent']);
 const todoDate = z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '截止日期格式应为 YYYY-MM-DD')]).optional().nullable();
@@ -278,16 +284,25 @@ export function createApp() {
   app.get('/api/projects/:id/updates', authenticate, (req, res) => {
     const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id);
     if (!project) return res.status(404).json({ error: '项目不存在' });
-    const type = typeof req.query.type === 'string' ? req.query.type : null;
-    const search = typeof req.query.search === 'string' ? `%${req.query.search}%` : null;
+    const query = parse(updateQuerySchema, req.query, res);
+    if (!query) return;
+    if (query.createdFrom && query.createdBefore && new Date(query.createdFrom) >= new Date(query.createdBefore)) return res.status(400).json({ error: '开始日期必须早于结束日期' });
     const rows = db.prepare(`
       SELECT updates.*, users.name AS author_name, users.email AS author_email FROM updates
       JOIN users ON users.id = updates.created_by
       WHERE updates.project_id = @projectId
         AND (@type IS NULL OR updates.type = @type)
         AND (@search IS NULL OR updates.title LIKE @search OR updates.content LIKE @search OR updates.version LIKE @search)
+        AND (@createdFrom IS NULL OR updates.created_at >= datetime(@createdFrom))
+        AND (@createdBefore IS NULL OR updates.created_at < datetime(@createdBefore))
       ORDER BY updates.created_at DESC, updates.id DESC LIMIT 500
-    `).all({ projectId: req.params.id, type, search });
+    `).all({
+      projectId: req.params.id,
+      type: query.type || null,
+      search: query.search ? `%${query.search}%` : null,
+      createdFrom: query.createdFrom || null,
+      createdBefore: query.createdBefore || null,
+    });
     res.json({ updates: rows.map(updateRow) });
   });
   app.post('/api/projects/:id/updates', authenticate, (req, res) => {

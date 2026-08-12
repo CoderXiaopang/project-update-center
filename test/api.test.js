@@ -75,6 +75,24 @@ describe('项目更新中心 API', { concurrency: false }, () => {
     assert.equal(project.body.project.currentVersion, 'v1.1.0');
   });
 
+  test('可以按完整类型和日期范围筛选更新记录', async () => {
+    const created = await request(app).post(`/api/projects/${projectId}/updates`).set('Authorization', `Bearer ${token}`).send({ type: 'config', title: '调整测试环境配置' });
+    assert.equal(created.status, 201);
+    db.prepare("UPDATE updates SET created_at = '2026-08-01 12:00:00' WHERE id = ?").run(created.body.update.id);
+
+    const matched = await request(app).get(`/api/projects/${projectId}/updates?type=config&createdFrom=2026-08-01T00%3A00%3A00.000Z&createdBefore=2026-08-02T00%3A00%3A00.000Z`).set('Authorization', `Bearer ${token}`);
+    assert.equal(matched.status, 200);
+    assert.equal(matched.body.updates.length, 1);
+    assert.equal(matched.body.updates[0].type, 'config');
+
+    const outside = await request(app).get(`/api/projects/${projectId}/updates?createdFrom=2026-08-02T00%3A00%3A00.000Z`).set('Authorization', `Bearer ${token}`);
+    assert.equal(outside.status, 200);
+    assert.equal(outside.body.updates.some((item) => item.id === created.body.update.id), false);
+
+    const invalid = await request(app).get(`/api/projects/${projectId}/updates?createdFrom=2026-08-02T00%3A00%3A00.000Z&createdBefore=2026-08-01T00%3A00%3A00.000Z`).set('Authorization', `Bearer ${token}`);
+    assert.equal(invalid.status, 400);
+  });
+
   test('局部更新项目不会清空未提交的字段', async () => {
     const patched = await request(app).patch(`/api/projects/${projectId}`).set('Authorization', `Bearer ${token}`).send({ currentVersion: 'v1.2.0' });
     assert.equal(patched.status, 200);

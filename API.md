@@ -417,15 +417,19 @@ curl -X PATCH "$API_BASE_URL/projects/1" \
 | --- | --- |
 | `type` | 按更新类型精确筛选 |
 | `search` | 模糊搜索标题、正文或版本号 |
+| `createdFrom` | 起始时间（ISO 8601，含） |
+| `createdBefore` | 结束时间（ISO 8601，不含） |
 
 ```bash
 curl --get "$API_BASE_URL/projects/1/updates" \
   -H 'Authorization: Bearer <TOKEN>' \
   --data-urlencode 'type=bugfix' \
-  --data-urlencode 'search=支付'
+  --data-urlencode 'search=支付' \
+  --data-urlencode 'createdFrom=2026-08-01T00:00:00.000Z' \
+  --data-urlencode 'createdBefore=2026-09-01T00:00:00.000Z'
 ```
 
-成功响应 `200`：`{"updates": [<更新记录对象>]}`。结果按创建时间倒序排列，最多返回 500 条，当前不支持分页。
+成功响应 `200`：`{"updates": [<更新记录对象>]}`。结果按创建时间倒序排列，最多返回 500 条，当前不支持分页；`createdFrom` 不得晚于 `createdBefore`。
 
 ### 提交更新记录
 

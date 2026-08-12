@@ -79,3 +79,13 @@
 - 修改的主要文件：`server/db.js`、`server/app.js`、`src/App.jsx`、`src/components/TodoList.jsx`、`src/components/TodoModal.jsx`、`src/components/Dashboard.jsx`、`src/styles.css`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`。
 - 测试结果：自动化测试 22/22 通过；Vite 生产构建、Compose 配置、`git diff --check`、Node 语法检查和生产依赖审计通过；Docker 容器 healthy 且待办表迁移成功；浏览器完成空状态、新建、负责人分配、状态流转、搜索、优先级筛选、编辑、完成和删除回归，1440×1024 与 375×812 均无横向溢出，控制台无错误或警告。
 - 尚未解决的问题：项目仍采用全部已认证用户共享的团队空间，尚未实现按项目单独配置成员和访问权限；公网 NAS 入口仍为 HTTP。
+
+## 2026-08-12 09:10:30 CST
+
+- 当前时间：2026-08-12 09:10:30 CST
+- 本次处理的问题：更新记录筛选栏只显示前四类，配置变更、其他等类型难以查找，且日期筛选按钮没有实际功能。
+- 问题原因：前端筛选按钮和更新记录弹窗使用了截断的类型数组；日期按钮只是占位控件，服务端查询也没有日期范围参数。
+- 解决方式：展示全部九类更新类型并同步补全统计卡片和记录弹窗；新增今天、近 7 天、近 30 天、本月及自定义日期范围筛选；服务端增加 ISO 8601 日期边界校验和查询条件；按 UI UX Pro Max 规范完善筛选控件、移动端换行和自定义日期交互。
+- 修改的主要文件：`server/app.js`、`src/App.jsx`、`src/components/Dashboard.jsx`、`src/components/UpdateModal.jsx`、`src/constants.js`、`src/styles.css`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`。
+- 测试结果：自动化测试 23/23 通过；Vite 构建、`git diff --check` 和 Node 服务端语法检查通过；浏览器验证九类筛选、配置变更筛选、日期预设、自定义日期控件及 1440px/375px 响应式布局，控制台无错误；本机 Docker 因 Docker daemon 未运行无法完成本次重建，之前的容器健康状态不代表本次镜像已更新。
+- 尚未解决的问题：Docker Desktop 当前未运行，需启动后重新执行 `docker compose up -d --build`；公网 NAS 入口仍为 HTTP。
