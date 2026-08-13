@@ -7,6 +7,7 @@ A self-hosted project changelog platform for tracking features, bug fixes, impro
 ## Features
 
 - Create, switch, archive, edit, and delete multiple projects
+- Keep project names globally unique and automatically merge legacy duplicate projects with their updates and todos during upgrades
 - Share a project-scoped team task list with assignees, priorities, due dates, and status workflow
 - Filter and search updates by every update type, keyword, date range, and version
 - Create, edit, and delete update records with author-aware permissions
@@ -80,7 +81,7 @@ Use $project-update-center to publish the improvement I just completed.
 The Skill will:
 
 1. Use the Git repository root name to find an exact project match.
-2. Create a missing project and stop safely if duplicate project names exist.
+2. Create a missing project, reuse a concurrently created project after a conflict, and stop safely if legacy duplicate project names exist.
 3. Select `feature`, `bugfix`, `improvement`, `ui`, `performance`, `docs`, `config`, `breaking`, or `other`.
 4. Adjust writing depth for the intended audience instead of copying a Git diff or `DEV_LOG.md`.
 5. Search by the current commit before submission to prevent duplicate records.

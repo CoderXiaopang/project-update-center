@@ -66,6 +66,11 @@ function parse(schema, body, res) {
   return result.data;
 }
 
+function isProjectNameConflict(error) {
+  return error?.code === 'SQLITE_CONSTRAINT_UNIQUE'
+    && String(error.message).includes('idx_projects_name_unique');
+}
+
 function projectRow(row) {
   return { id: row.id, name: row.name, description: row.description, status: row.status, currentVersion: row.current_version, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at, updateCount: row.update_count ?? 0, openTodoCount: row.open_todo_count ?? 0 };
 }
@@ -192,8 +197,13 @@ export function createApp() {
   app.post('/api/projects', authenticate, (req, res) => {
     const input = parse(projectSchema, req.body, res);
     if (!input) return;
-    const result = db.prepare('INSERT INTO projects (name, description, current_version, created_by) VALUES (?, ?, ?, ?)').run(input.name, input.description, input.currentVersion, req.user.id);
-    res.status(201).json({ project: projectRow(db.prepare('SELECT * FROM projects WHERE id = ?').get(result.lastInsertRowid)) });
+    try {
+      const result = db.prepare('INSERT INTO projects (name, description, current_version, created_by) VALUES (?, ?, ?, ?)').run(input.name, input.description, input.currentVersion, req.user.id);
+      res.status(201).json({ project: projectRow(db.prepare('SELECT * FROM projects WHERE id = ?').get(result.lastInsertRowid)) });
+    } catch (error) {
+      if (isProjectNameConflict(error)) return res.status(409).json({ error: '项目名称已存在' });
+      throw error;
+    }
   });
   app.get('/api/projects/:id', authenticate, (req, res) => {
     const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
@@ -205,7 +215,12 @@ export function createApp() {
     if (!input) return;
     const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
     if (!row) return res.status(404).json({ error: '项目不存在' });
-    db.prepare("UPDATE projects SET name = ?, description = ?, current_version = ?, status = ?, updated_at = datetime('now') WHERE id = ?").run(input.name ?? row.name, input.description ?? row.description, input.currentVersion ?? row.current_version, input.status ?? row.status, row.id);
+    try {
+      db.prepare("UPDATE projects SET name = ?, description = ?, current_version = ?, status = ?, updated_at = datetime('now') WHERE id = ?").run(input.name ?? row.name, input.description ?? row.description, input.currentVersion ?? row.current_version, input.status ?? row.status, row.id);
+    } catch (error) {
+      if (isProjectNameConflict(error)) return res.status(409).json({ error: '项目名称已存在' });
+      throw error;
+    }
     res.json({ project: projectRow(db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id)) });
   });
   app.delete('/api/projects/:id', authenticate, requireAdmin, (req, res) => {

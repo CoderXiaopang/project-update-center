@@ -13,8 +13,9 @@ process.env.JWT_SECRET = 'test-secret-that-is-long-enough';
 
 let app;
 let db;
+let initializeDatabase;
 before(async () => {
-  ({ db } = await import('../server/db.js'));
+  ({ db, initializeDatabase } = await import('../server/db.js'));
   const module = await import('../server/app.js');
   app = module.createApp();
 });
@@ -46,6 +47,35 @@ describe('项目更新中心 API', { concurrency: false }, () => {
     assert.equal(response.status, 201);
     assert.equal(response.body.project.name, '测试项目');
     projectId = response.body.project.id;
+  });
+
+  test('项目名称不允许忽略空格和大小写后重复', async () => {
+    const first = await request(app).post('/api/projects').set('Authorization', `Bearer ${token}`).send({ name: 'Agent Project' });
+    const duplicate = await request(app).post('/api/projects').set('Authorization', `Bearer ${token}`).send({ name: '  agent project  ' });
+    const renamed = await request(app).patch(`/api/projects/${projectId}`).set('Authorization', `Bearer ${token}`).send({ name: 'AGENT PROJECT' });
+    assert.equal(first.status, 201);
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.error, '项目名称已存在');
+    assert.equal(renamed.status, 409);
+    assert.equal(renamed.body.error, '项目名称已存在');
+  });
+
+  test('启动迁移会合并历史同名项目及其关联数据', () => {
+    db.exec('DROP INDEX idx_projects_name_unique;');
+    const first = db.prepare("INSERT INTO projects (name, description, current_version, created_by) VALUES ('历史项目', '保留说明', 'v1.0.0', ?)").run(adminId);
+    const second = db.prepare("INSERT INTO projects (name, description, current_version, created_by) VALUES (' 历史项目 ', '', 'v1.2.0', ?)").run(adminId);
+    db.prepare("INSERT INTO updates (project_id, type, title, created_by) VALUES (?, 'feature', '待合并更新', ?)").run(second.lastInsertRowid, adminId);
+    db.prepare("INSERT INTO todos (project_id, title, created_by) VALUES (?, '待合并任务', ?)").run(second.lastInsertRowid, adminId);
+
+    initializeDatabase();
+
+    const projects = db.prepare("SELECT * FROM projects WHERE lower(trim(name)) = '历史项目'").all();
+    assert.equal(projects.length, 1);
+    assert.equal(projects[0].id, Number(first.lastInsertRowid));
+    assert.equal(projects[0].current_version, 'v1.2.0');
+    assert.equal(db.prepare('SELECT project_id FROM updates WHERE title = ?').get('待合并更新').project_id, projects[0].id);
+    assert.equal(db.prepare('SELECT project_id FROM todos WHERE title = ?').get('待合并任务').project_id, projects[0].id);
+    assert.throws(() => db.prepare("INSERT INTO projects (name, created_by) VALUES ('历史项目', ?)").run(adminId), /UNIQUE/);
   });
 
   test('可以创建 API Key', async () => {

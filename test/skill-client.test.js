@@ -131,6 +131,56 @@ test('Skill 客户端 dry-run 不创建缺失项目', async (context) => {
   assert.equal(createCount, 0);
 });
 
+test('Skill 客户端遇到并发创建冲突会复用已创建项目', async (context) => {
+  let projects = [];
+  const updates = [];
+  const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    response.setHeader('Content-Type', 'application/json');
+    let rawBody = '';
+    for await (const chunk of request) rawBody += chunk;
+    const body = rawBody ? JSON.parse(rawBody) : null;
+
+    if (request.method === 'GET' && url.pathname === '/api/projects') {
+      response.end(JSON.stringify({ projects }));
+      return;
+    }
+    if (request.method === 'POST' && url.pathname === '/api/projects') {
+      projects = [{ id: 7, name: body.name, description: body.description }];
+      response.writeHead(409).end(JSON.stringify({ error: '项目名称已存在' }));
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/api/projects/7/updates') {
+      response.end(JSON.stringify({ updates: [] }));
+      return;
+    }
+    if (request.method === 'POST' && url.pathname === '/api/projects/7/updates') {
+      const update = { id: 9, projectId: 7, ...body };
+      updates.push(update);
+      response.writeHead(201).end(JSON.stringify({ update }));
+      return;
+    }
+    response.writeHead(404).end(JSON.stringify({ error: '不存在' }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+  const address = server.address();
+  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'update-center-race-'));
+  context.after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));
+  const configPath = path.join(temporaryDirectory, 'config.json');
+  fs.writeFileSync(configPath, JSON.stringify({ baseUrl: `http://127.0.0.1:${address.port}/api`, apiKey: 'test_key' }));
+
+  const result = await runClient([
+    'submit', '--project', '竞态项目', '--type', 'bugfix', '--title', '处理并发创建',
+    '--content', '复用另一个 Agent 已创建的项目。', '--commit', 'ace5678',
+  ], configPath);
+  assert.equal(result.status, 0, result.stderr);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.projectCreated, false);
+  assert.equal(output.projectId, 7);
+  assert.equal(updates.length, 1);
+});
+
 test('Skill 客户端帮助命令不依赖连接配置', () => {
   const result = spawnSync(process.execPath, [clientPath, '--help'], {
     encoding: 'utf8',

@@ -168,16 +168,27 @@ async function request(config, pathname, options = {}) {
 }
 
 async function resolveProject(config, name, create = true) {
-  const { body } = await request(config, '/projects');
-  const matches = (body?.projects || []).filter((project) => project.name === name);
+  const normalizedName = name.trim().toLowerCase();
+  const findMatches = async () => {
+    const { body } = await request(config, '/projects');
+    return (body?.projects || []).filter((project) => project.name.trim().toLowerCase() === normalizedName);
+  };
+  const matches = await findMatches();
   if (matches.length > 1) throw new CliError(`存在 ${matches.length} 个同名项目“${name}”，请先在后台处理重名`);
   if (matches.length === 1) return { project: matches[0], created: false };
   if (!create) return { project: null, created: false };
-  const created = await request(config, '/projects', {
-    method: 'POST',
-    body: JSON.stringify({ name, description: '由 Project Update Center Skill 自动创建' }),
-  });
-  return { project: created.body.project, created: true };
+  try {
+    const created = await request(config, '/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name, description: '由 Project Update Center Skill 自动创建' }),
+    });
+    return { project: created.body.project, created: true };
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409) throw error;
+    const concurrentMatches = await findMatches();
+    if (concurrentMatches.length === 1) return { project: concurrentMatches[0], created: false };
+    throw error;
+  }
 }
 
 async function findDuplicate(config, projectId, commit) {

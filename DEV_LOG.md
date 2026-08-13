@@ -89,3 +89,13 @@
 - 修改的主要文件：`server/app.js`、`src/App.jsx`、`src/components/Dashboard.jsx`、`src/components/UpdateModal.jsx`、`src/constants.js`、`src/styles.css`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`。
 - 测试结果：自动化测试 23/23 通过；Vite 构建、`git diff --check` 和 Node 服务端语法检查通过；浏览器验证九类筛选、配置变更筛选、日期预设、自定义日期控件及 1440px/375px 响应式布局，控制台无错误；本机 Docker 因 Docker daemon 未运行无法完成本次重建，之前的容器健康状态不代表本次镜像已更新。
 - 尚未解决的问题：Docker Desktop 当前未运行，需启动后重新执行 `docker compose up -d --build`；公网 NAS 入口仍为 HTTP。
+
+## 2026-08-13 11:34:01 CST
+
+- 当前时间：2026-08-13 11:34:01 CST
+- 本次处理的问题：更新中心出现两个同名项目，导致 Agent 因无法唯一确定项目而停止提交；需要合并现有更新并阻止再次重名。
+- 问题原因：`projects.name` 没有数据库唯一约束，创建和重命名接口未处理名称冲突，多个 Agent 并发查询后可以分别创建同名项目。
+- 解决方式：通过生产 API 将项目 6 的 3 条更新校验后迁入项目 4 并删除重复项目，合并后保留 34 条更新；增加启动迁移以归并历史同名项目的更新和待办，再建立忽略首尾空格和英文大小写的唯一索引；创建和重命名冲突返回 409；Skill 遇到并发创建冲突时重新查询并复用胜出的项目。
+- 修改的主要文件：`server/db.js`、`server/app.js`、`skill/project-update-center/`、`test/api.test.js`、`test/skill-client.test.js`、`API.md`、`README.md`、`README.en.md`。
+- 测试结果：生产数据核对为同名项目 1 个、更新 34 条；自动化测试 26/26 通过；Vite 生产构建、Node 语法检查、Compose 配置、`git diff --check` 通过；生产依赖审计 0 漏洞。
+- 尚未解决的问题：NAS 的可信 SSH 部署通道当前不可用，生产服务尚未部署本次唯一索引代码；公网入口仍为 HTTP。通过 API 迁入的 3 条更新因旧接口不支持保留创建时间，显示时间变为本次合并时间。

@@ -10,6 +10,60 @@ export const db = new Database(dbPath);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
+function compareVersions(left, right) {
+  const parts = (value) => String(value || '').match(/\d+/g)?.slice(0, 3).map(Number) || [];
+  const leftParts = parts(left);
+  const rightParts = parts(right);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (leftParts[index] || 0) - (rightParts[index] || 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
+function mergeDuplicateProjects() {
+  const duplicateNames = db.prepare(`
+    SELECT lower(trim(name)) AS normalized_name
+    FROM projects
+    GROUP BY lower(trim(name))
+    HAVING COUNT(*) > 1
+  `).all();
+
+  const merge = db.transaction((normalizedName) => {
+    const projects = db.prepare(`
+      SELECT * FROM projects
+      WHERE lower(trim(name)) = ?
+      ORDER BY created_at, id
+    `).all(normalizedName);
+    const [canonical, ...duplicates] = projects;
+    if (!canonical) return;
+
+    for (const duplicate of duplicates) {
+      db.prepare('UPDATE updates SET project_id = ? WHERE project_id = ?').run(canonical.id, duplicate.id);
+      db.prepare('UPDATE todos SET project_id = ? WHERE project_id = ?').run(canonical.id, duplicate.id);
+      db.prepare('DELETE FROM projects WHERE id = ?').run(duplicate.id);
+    }
+
+    const description = projects.find((project) => project.description.trim())?.description || '';
+    const currentVersion = projects.reduce(
+      (latest, project) => compareVersions(project.current_version, latest) > 0 ? project.current_version : latest,
+      canonical.current_version,
+    );
+    const status = projects.some((project) => project.status === 'active') ? 'active' : 'archived';
+    const updatedAt = projects.reduce(
+      (latest, project) => project.updated_at > latest ? project.updated_at : latest,
+      canonical.updated_at,
+    );
+    db.prepare(`
+      UPDATE projects
+      SET name = trim(name), description = ?, current_version = ?, status = ?, updated_at = ?
+      WHERE id = ?
+    `).run(description, currentVersion, status, updatedAt, canonical.id);
+  });
+
+  for (const { normalized_name: normalizedName } of duplicateNames) merge(normalizedName);
+}
+
 export function initializeDatabase() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -76,6 +130,9 @@ export function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_todos_project_status ON todos(project_id, status, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_todos_assignee ON todos(assignee_id);
   `);
+
+  mergeDuplicateProjects();
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name_unique ON projects(lower(trim(name)));');
 
   const adminEmail = (process.env.ADMIN_EMAIL || 'admin@example.com').toLowerCase();
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(adminEmail);

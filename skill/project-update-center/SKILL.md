@@ -28,7 +28,7 @@ The client automatically derives the project name and commit from the current Gi
 
 - Read connection settings from `UPDATE_CENTER_BASE_URL` and `UPDATE_CENTER_API_KEY`; if absent, read `~/.config/project-update-center/config.json`.
 - Never print, echo, persist in a repository, or include the API key in an error message.
-- Match projects by exact name. Create the project when none exists; fail safely when multiple exact matches exist.
+- Match project names without leading/trailing spaces or English case differences. Create the project when none exists, reuse the winner after a concurrent-create conflict, and fail safely when multiple matches already exist.
 - Search the project's updates for the commit before submission. Treat an existing commit as success with `duplicate: true` and do not create another record.
 - Append the Git commit to `content` when it is not already present.
 - Accept configured HTTP endpoints. Keep Bearer authentication for both HTTP and HTTPS.
