@@ -119,3 +119,13 @@
 - 修改的主要文件：`skill/project-update-center/scripts/update-center.mjs`、`test/skill-client.test.js`、`DEV_LOG.md`。
 - 测试结果：线上同名项目核对为 1 个；自动化测试 27/27 通过；Vite 构建、Node 语法检查和 `git diff --check` 通过；本机 Skill 已同步更新。
 - 尚未解决的问题：NAS 服务端唯一索引仍需通过可用部署通道发布；本机锁只覆盖同一台机器，跨机器并发仍依赖服务端唯一约束或 409 竞态恢复。
+
+## 2026-08-18 00:20:00 CST
+
+- 当前时间：2026-08-18 00:20:00 CST
+- 本次处理的问题：线上服务仍运行旧版本，项目名称唯一索引未生效，跨机器并发仍可能创建同名项目。
+- 问题原因：之前部署受 SSH 账号认证和 SCP 写入路径限制影响，服务端修复一直没有加载到 Docker 容器。
+- 解决方式：通过 NAS `quxiaopang@nas2net.cn:2222` 登录，备份源码和 Docker 数据卷后上传当前唯一约束版本；保留原 `.env` 与数据卷，重建并重启 `project-update-center` 容器。
+- 修改的主要文件：线上 `/home/quxiaopang/project-update-center/server/db.js`、`server/app.js` 及构建产物；线上备份位于 `/home/quxiaopang/project-update-center-backups/20260817_160530`。
+- 测试结果：线上容器 healthy；`/api/health` 返回 200；同名项目数量为 1；临时项目重复创建返回 409，测试项目已清理。
+- 尚未解决的问题：公网入口仍为 HTTP，建议后续增加 HTTPS 或内网访问限制。
