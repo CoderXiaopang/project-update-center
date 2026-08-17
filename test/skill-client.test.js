@@ -181,6 +181,55 @@ test('Skill 客户端遇到并发创建冲突会复用已创建项目', async (c
   assert.equal(updates.length, 1);
 });
 
+test('Skill 客户端对同一项目串行化创建和提交', async (context) => {
+  let projectRequests = 0;
+  let updateRequests = 0;
+  const projects = [];
+  const server = http.createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    response.setHeader('Content-Type', 'application/json');
+    if (request.method === 'GET' && url.pathname === '/api/projects') {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      response.end(JSON.stringify({ projects }));
+      return;
+    }
+    let rawBody = '';
+    for await (const chunk of request) rawBody += chunk;
+    const body = rawBody ? JSON.parse(rawBody) : null;
+    if (request.method === 'POST' && url.pathname === '/api/projects') {
+      projectRequests += 1;
+      const project = { id: 12, name: body.name, description: body.description };
+      projects.push(project);
+      response.writeHead(201).end(JSON.stringify({ project }));
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/api/projects/12/updates') {
+      response.end(JSON.stringify({ updates: [] }));
+      return;
+    }
+    if (request.method === 'POST' && url.pathname === '/api/projects/12/updates') {
+      updateRequests += 1;
+      response.writeHead(201).end(JSON.stringify({ update: { id: 13, projectId: 12, ...body } }));
+      return;
+    }
+    response.writeHead(404).end(JSON.stringify({ error: '不存在' }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  context.after(() => new Promise((resolve) => server.close(resolve)));
+  const address = server.address();
+  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'update-center-lock-'));
+  context.after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));
+  const configPath = path.join(temporaryDirectory, 'config.json');
+  fs.writeFileSync(configPath, JSON.stringify({ baseUrl: `http://127.0.0.1:${address.port}/api`, apiKey: 'test_key' }));
+  const args = ['submit', '--project', '串行项目', '--type', 'docs', '--title', '并发提交', '--content', '验证锁。', '--commit', 'lock1234'];
+  const [first, second] = await Promise.all([runClient(args, configPath), runClient(args, configPath)]);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(projectRequests, 1);
+  assert.equal(updateRequests, 2);
+  assert.equal(projects.length, 1);
+});
+
 test('Skill 客户端帮助命令不依赖连接配置', () => {
   const result = spawnSync(process.execPath, [clientPath, '--help'], {
     encoding: 'utf8',

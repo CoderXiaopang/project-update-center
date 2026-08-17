@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const TYPES = new Set(['feature', 'bugfix', 'improvement', 'ui', 'performance', 'docs', 'config', 'breaking', 'other']);
@@ -145,6 +146,39 @@ function normalizeSubmission(options) {
   };
 }
 
+function projectLockPath(config, projectName) {
+  const key = crypto.createHash('sha256').update(`${config.baseUrl}\n${projectName.toLowerCase()}`).digest('hex');
+  const directory = path.join(os.tmpdir(), 'project-update-center-locks');
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  return path.join(directory, `${key}.lock`);
+}
+
+async function acquireProjectLock(config, projectName) {
+  const lockPath = projectLockPath(config, projectName);
+  const startedAt = Date.now();
+  while (true) {
+    try {
+      const descriptor = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt }), 'utf8');
+      return () => {
+        try { fs.closeSync(descriptor); } catch {}
+        try { fs.unlinkSync(lockPath); } catch {}
+      };
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      try {
+        const age = Date.now() - fs.statSync(lockPath).mtimeMs;
+        if (age > 10 * 60 * 1000) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {}
+      if (Date.now() - startedAt > 30 * 1000) throw new CliError(`项目“${projectName}”正在被另一个更新任务处理，请稍后重试`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+
 async function request(config, pathname, options = {}) {
   const response = await fetch(`${config.baseUrl}${pathname}`, {
     ...options,
@@ -221,31 +255,36 @@ async function run() {
 
   if (command !== 'submit') throw new CliError(`未知命令：${command}`);
   const submission = normalizeSubmission(options);
-  const resolved = await resolveProject(config, submission.project, !options['dry-run']);
-  if (options['dry-run']) {
-    const duplicate = resolved.project ? await findDuplicate(config, resolved.project.id, submission.commit) : null;
-    console.log(JSON.stringify({
-      dryRun: true,
-      projectName: submission.project,
-      projectExists: Boolean(resolved.project),
-      project: resolved.project,
-      duplicate: Boolean(duplicate),
-      ...(duplicate ? { duplicateUpdateId: duplicate.id } : {}),
-      payload: submission.payload,
-    }, null, 2));
-    return;
+  const releaseLock = await acquireProjectLock(config, submission.project);
+  try {
+    const resolved = await resolveProject(config, submission.project, !options['dry-run']);
+    if (options['dry-run']) {
+      const duplicate = resolved.project ? await findDuplicate(config, resolved.project.id, submission.commit) : null;
+      console.log(JSON.stringify({
+        dryRun: true,
+        projectName: submission.project,
+        projectExists: Boolean(resolved.project),
+        project: resolved.project,
+        duplicate: Boolean(duplicate),
+        ...(duplicate ? { duplicateUpdateId: duplicate.id } : {}),
+        payload: submission.payload,
+      }, null, 2));
+      return;
+    }
+    const duplicate = await findDuplicate(config, resolved.project.id, submission.commit);
+    if (duplicate) {
+      console.log(JSON.stringify({ ok: true, duplicate: true, projectId: resolved.project.id, updateId: duplicate.id, commit: submission.commit }));
+      return;
+    }
+    const result = await request(config, `/projects/${resolved.project.id}/updates`, {
+      method: 'POST',
+      body: JSON.stringify(submission.payload),
+    });
+    if (result.status !== 201) throw new CliError(`提交返回了非预期状态码：${result.status}`);
+    console.log(JSON.stringify({ ok: true, duplicate: false, projectCreated: resolved.created, projectId: resolved.project.id, updateId: result.body.update.id, commit: submission.commit }));
+  } finally {
+    releaseLock();
   }
-  const duplicate = await findDuplicate(config, resolved.project.id, submission.commit);
-  if (duplicate) {
-    console.log(JSON.stringify({ ok: true, duplicate: true, projectId: resolved.project.id, updateId: duplicate.id, commit: submission.commit }));
-    return;
-  }
-  const result = await request(config, `/projects/${resolved.project.id}/updates`, {
-    method: 'POST',
-    body: JSON.stringify(submission.payload),
-  });
-  if (result.status !== 201) throw new CliError(`提交返回了非预期状态码：${result.status}`);
-  console.log(JSON.stringify({ ok: true, duplicate: false, projectCreated: resolved.created, projectId: resolved.project.id, updateId: result.body.update.id, commit: submission.commit }));
 }
 
 run().catch((error) => {
