@@ -46,13 +46,27 @@ Content-Type: application/json
 
 ## 权限说明
 
-| 身份 | 能力 |
+权限分两层：账号角色决定能否使用管理类功能，项目角色决定能否访问某个项目及其内容。
+
+| 账号角色 | 能力 |
 | --- | --- |
 | 未认证调用方 | 仅能访问健康检查和登录接口 |
-| 普通成员 `member` | 查看、创建、修改项目；管理自己的 API Key；创建更新；修改或删除自己创建的更新；查看、创建和推进团队待办；删除自己创建的待办 |
-| 管理员 `admin` | 拥有普通成员能力；管理用户；删除项目；修改或删除任意更新及待办 |
+| 普通成员 `member` | 创建项目；管理自己的 API Key；在有编辑权限的项目中提交更新、创建和推进待办 |
+| 管理员 `admin` | 拥有普通成员能力；管理用户；在所有项目中始终视为项目管理员 |
 
-> 当前项目是团队共享空间，所有已认证用户都能查看全部项目及其更新记录，也能创建和修改项目。
+| 项目角色 | 查看项目 | 提交更新 / 待办 | 修改或删除他人记录 | 修改项目资料 | 管理成员 | 删除项目 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 无权限 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| `viewer` 只读 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| `editor` 可编辑 | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| `manager` 项目管理员 | 支持 | 支持 | 支持 | 支持 | 支持 | 支持 |
+
+项目的可见范围由 `visibility` 控制：
+
+- `team`（默认）：所有启用的成员都能查看该项目；未单独加入成员列表的成员按 `editor` 处理。
+- `restricted`：只有成员列表中的用户和系统管理员可以访问。
+
+> 创建项目的人会自动成为该项目的 `manager`，并且不能被降级或移除。单独加入成员列表的用户按列表中的角色生效，因此可以在团队可见项目里把某个成员限制为只读。
 
 ## 接口一览
 
@@ -68,19 +82,23 @@ Content-Type: application/json
 | `GET` | `/api-keys` | 已认证 | 获取自己的 API Key 列表 |
 | `POST` | `/api-keys` | 已认证 | 创建 API Key |
 | `DELETE` | `/api-keys/:id` | Key 所有人 | 撤销 API Key |
-| `GET` | `/projects` | 已认证 | 获取项目列表 |
-| `POST` | `/projects` | 已认证 | 创建项目 |
-| `GET` | `/projects/:id` | 已认证 | 获取项目详情 |
-| `PATCH` | `/projects/:id` | 已认证 | 修改项目 |
-| `DELETE` | `/projects/:id` | 管理员 | 删除项目及其更新 |
-| `GET` | `/projects/:id/todos` | 已认证 | 查询项目团队待办 |
-| `POST` | `/projects/:id/todos` | 已认证 | 创建团队待办 |
-| `PATCH` | `/todos/:id` | 已认证 | 修改或推进团队待办 |
-| `DELETE` | `/todos/:id` | 创建人或管理员 | 删除团队待办 |
-| `GET` | `/projects/:id/updates` | 已认证 | 查询项目更新记录 |
-| `POST` | `/projects/:id/updates` | 已认证 | 提交更新记录 |
-| `PATCH` | `/updates/:id` | 作者或管理员 | 修改更新记录 |
-| `DELETE` | `/updates/:id` | 作者或管理员 | 删除更新记录 |
+| `GET` | `/projects` | 已认证 | 获取当前账号可见的项目列表 |
+| `POST` | `/projects` | 已认证 | 创建项目，创建人成为项目管理员 |
+| `GET` | `/projects/:id` | 项目查看权限 | 获取项目详情 |
+| `PATCH` | `/projects/:id` | 项目管理员 | 修改项目资料和可见范围 |
+| `DELETE` | `/projects/:id` | 项目管理员 | 删除项目及其更新 |
+| `GET` | `/projects/:id/members` | 项目查看权限 | 获取项目成员列表 |
+| `POST` | `/projects/:id/members` | 项目管理员 | 添加项目成员或调整已有成员角色 |
+| `PATCH` | `/projects/:id/members/:userId` | 项目管理员 | 修改成员的项目角色 |
+| `DELETE` | `/projects/:id/members/:userId` | 项目管理员 | 将成员移出项目 |
+| `GET` | `/projects/:id/todos` | 项目查看权限 | 查询项目团队待办 |
+| `POST` | `/projects/:id/todos` | 项目编辑权限 | 创建团队待办 |
+| `PATCH` | `/todos/:id` | 项目编辑权限 | 修改或推进团队待办 |
+| `DELETE` | `/todos/:id` | 创建人或项目管理员 | 删除团队待办 |
+| `GET` | `/projects/:id/updates` | 项目查看权限 | 查询项目更新记录 |
+| `POST` | `/projects/:id/updates` | 项目编辑权限 | 提交更新记录 |
+| `PATCH` | `/updates/:id` | 作者或项目管理员 | 修改更新记录 |
+| `DELETE` | `/updates/:id` | 作者或项目管理员 | 删除更新记录 |
 
 ## 数据格式
 
@@ -103,12 +121,15 @@ Content-Type: application/json
 | `name` | string | 项目名称 |
 | `description` | string | 项目描述 |
 | `status` | string | `active` 或 `archived` |
+| `visibility` | string | `team`（团队可见）或 `restricted`（仅指定成员） |
 | `currentVersion` | string | 当前版本号 |
 | `createdBy` | number | 创建人 ID |
 | `createdAt` | string | 创建时间（UTC） |
 | `updatedAt` | string | 最后更新时间（UTC） |
 | `updateCount` | number | 更新记录数；项目列表接口返回准确汇总值 |
 | `openTodoCount` | number | 未完成待办数；项目列表接口返回准确汇总值 |
+| `memberCount` | number | 项目成员数量；项目列表接口返回准确汇总值 |
+| `myRole` | string \| null | 当前调用者在项目中的角色：`viewer`、`editor` 或 `manager` |
 
 ### 更新记录对象
 
@@ -351,6 +372,8 @@ curl "$API_BASE_URL/projects" \
 
 成功响应 `200`：`{"projects": [<项目对象>]}`，按最后更新时间倒序排列。
 
+只返回当前账号有权访问的项目：系统管理员可以看到全部项目，其他账号只能看到团队可见项目，以及自己出现在成员列表中的受限项目。每个项目的 `myRole` 表示当前账号在该项目中的实际角色。
+
 ### 创建项目
 
 `POST /projects`
@@ -360,6 +383,7 @@ curl "$API_BASE_URL/projects" \
 | `name` | 是 | 1～80 个字符 |
 | `description` | 否 | 最多 500 个字符，默认空字符串 |
 | `currentVersion` | 否 | 最多 30 个字符，默认 `v0.1.0` |
+| `visibility` | 否 | `team`（团队可见，默认）或 `restricted`（仅指定成员） |
 
 ```bash
 curl -X POST "$API_BASE_URL/projects" \
@@ -368,19 +392,20 @@ curl -X POST "$API_BASE_URL/projects" \
   -d '{
     "name": "星河商城",
     "description": "面向用户的综合电商平台",
-    "currentVersion": "v1.0.0"
+    "currentVersion": "v1.0.0",
+    "visibility": "team"
   }'
 ```
 
 成功响应 `201`：`{"project": <项目对象>}`。
 
-项目名称忽略首尾空格和英文大小写后必须全局唯一；重复创建返回 `409`：`{"error":"项目名称已存在"}`。
+创建人会自动成为该项目的 `manager`，并且不能被降级或移除。项目名称忽略首尾空格和英文大小写后必须全局唯一；如果名称已被其他项目占用，返回 `409`：`{"error":"项目名称已存在"}`；如果该名称对应的项目当前账号无权访问，则返回 `409`：`{"error":"项目名称已存在，但当前账号没有该项目的访问权限"}`。
 
 ### 获取项目详情
 
 `GET /projects/:id`
 
-成功响应 `200`：`{"project": <项目对象>}`；项目不存在返回 `404`。
+成功响应 `200`：`{"project": <项目对象>}`；项目不存在返回 `404`，项目存在但当前账号没有查看权限时返回 `403`。
 
 > 当前单个项目的创建、详情和修改响应中，`updateCount` 固定为 `0`；需要准确数量时请使用项目列表接口。
 
@@ -388,7 +413,7 @@ curl -X POST "$API_BASE_URL/projects" \
 
 `PATCH /projects/:id`
 
-请求体可按需提交 `name`、`description`、`currentVersion` 或 `status`。`status` 支持 `active` 和 `archived`。
+请求体可按需提交 `name`、`description`、`currentVersion`、`status` 或 `visibility`。`status` 支持 `active` 和 `archived`，`visibility` 支持 `team` 和 `restricted`。仅项目管理员（含系统管理员）可以调用。
 
 ```bash
 curl -X PATCH "$API_BASE_URL/projects/1" \
@@ -405,9 +430,77 @@ curl -X PATCH "$API_BASE_URL/projects/1" \
 
 `DELETE /projects/:id`
 
-仅管理员可调用。成功返回 `204`，响应体为空。
+仅项目管理员或系统管理员可调用。成功返回 `204`，响应体为空。
 
 > 删除项目会级联删除其全部更新记录和团队待办，当前没有恢复接口。调用前请确认项目 ID。
+
+## 项目成员接口
+
+项目成员用于控制受限项目的访问，以及在团队可见项目中限制个别成员的权限。
+
+### 获取项目成员
+
+`GET /projects/:id/members`
+
+需要项目查看权限。成功响应 `200`：
+
+```json
+{
+  "visibility": "restricted",
+  "myRole": "manager",
+  "members": [
+    {
+      "id": 12,
+      "projectId": 3,
+      "userId": 5,
+      "role": "manager",
+      "createdAt": "2026-12-04 06:20:00",
+      "user": { "id": 5, "name": "张三", "email": "zhangsan@example.com", "status": "active" }
+    }
+  ]
+}
+```
+
+| 成员字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` / `projectId` / `userId` | number | 成员关系 ID / 项目 ID / 用户 ID |
+| `role` | string | `viewer`、`editor` 或 `manager` |
+| `createdAt` | string | 加入项目时间（UTC） |
+| `user` | object | 成员的 `id`、`name`、`email` 和账号 `status` |
+
+### 添加或调整项目成员
+
+`POST /projects/:id/members`
+
+需要项目管理员权限。
+
+| 字段 | 必填 | 规则 |
+| --- | --- | --- |
+| `userId` | 是 | 目标用户 ID，必须处于启用状态 |
+| `role` | 否 | `viewer`（默认）、`editor` 或 `manager` |
+
+```bash
+curl -X POST "$API_BASE_URL/projects/3/members" \
+  -H 'Authorization: Bearer <TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"userId":5,"role":"viewer"}'
+```
+
+新成员返回 `201`：`{"member": <成员对象>}`；该用户已在成员列表中时按新角色更新并返回 `200`。
+
+### 修改成员角色
+
+`PATCH /projects/:id/members/:userId`
+
+请求体必须包含 `role`。需要项目管理员权限。成功返回 `200`：`{"member": <成员对象>}`。
+
+### 移除项目成员
+
+`DELETE /projects/:id/members/:userId`
+
+需要项目管理员权限。成功返回 `204`，响应体为空。
+
+> 项目创建人不能被降级或移除，返回 `400`；目标用户不是项目成员时返回 `404`。把成员移出 `restricted` 项目后，该用户的 JWT 和 API Key 会立即失去此项目访问权限。
 
 ## 更新记录接口
 
@@ -565,9 +658,9 @@ curl -X PATCH "$API_BASE_URL/todos/10" \
 | `204` | 操作成功，无响应体 | 撤销 Key 或删除资源 |
 | `400` | 请求参数错误 | 字段缺失、长度或枚举不合法 |
 | `401` | 认证失败 | 未提供凭证、JWT 过期、Key 无效 |
-| `403` | 权限不足 | 非管理员、非记录作者、账号已停用 |
+| `403` | 权限不足 | 未加入受限项目、项目角色为只读、非记录作者、账号已停用 |
 | `404` | 资源不存在 | ID 错误、资源已删除或 Key 已撤销 |
-| `409` | 资源冲突 | 创建用户时邮箱已存在 |
+| `409` | 资源冲突 | 创建用户时邮箱已存在，或项目名称重复 |
 | `500` | 服务器内部错误 | 未处理的服务端异常 |
 
 单个 JSON 请求体最大为 1 MB。接口当前没有速率限制，也没有批量提交或分页接口。

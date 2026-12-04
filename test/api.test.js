@@ -30,6 +30,10 @@ describe('项目更新中心 API', { concurrency: false }, () => {
   let memberToken;
   let memberId;
   let todoId;
+  let viewerToken;
+  let viewerId;
+  let restrictedProjectId;
+  let memberOwnedProjectId;
 
   test('管理员可以登录', async () => {
     const response = await request(app).post('/api/auth/login').send({ email: 'admin@test.local', password: 'test-password' });
@@ -231,6 +235,126 @@ describe('项目更新中心 API', { concurrency: false }, () => {
     assert.equal(removed.status, 204);
     const list = await request(app).get(`/api/projects/${projectId}/todos`).set('Authorization', `Bearer ${token}`);
     assert.equal(list.body.todos.length, 0);
+  });
+
+  test('团队可见项目对成员开放读写，创建人自动成为项目管理员', async () => {
+    const created = await request(app).post('/api/projects').set('Authorization', `Bearer ${memberToken}`).send({ name: '成员自建项目', description: '验证创建人权限' });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.project.myRole, 'manager');
+    assert.equal(created.body.project.visibility, 'team');
+    memberOwnedProjectId = created.body.project.id;
+
+    const members = await request(app).get(`/api/projects/${memberOwnedProjectId}/members`).set('Authorization', `Bearer ${memberToken}`);
+    assert.equal(members.status, 200);
+    assert.deepEqual(members.body.members.map((item) => [item.user.id, item.role]), [[memberId, 'manager']]);
+
+    const entry = (await request(app).get('/api/projects').set('Authorization', `Bearer ${token}`)).body.projects.find((project) => project.id === memberOwnedProjectId);
+    assert.equal(entry.myRole, 'manager');
+    assert.equal(entry.memberCount, 1);
+
+    const submitted = await request(app).post(`/api/projects/${memberOwnedProjectId}/updates`).set('Authorization', `Bearer ${memberToken}`).send({ type: 'feature', title: '成员提交更新' });
+    assert.equal(submitted.status, 201);
+  });
+
+  test('受限项目对未加入的成员隐藏，并且只读成员不能写入', async () => {
+    const created = await request(app).post('/api/projects').set('Authorization', `Bearer ${token}`).send({ name: '受限项目', description: '仅指定成员可见', visibility: 'restricted' });
+    assert.equal(created.status, 201);
+    restrictedProjectId = created.body.project.id;
+
+    const viewer = await request(app).post('/api/users').set('Authorization', `Bearer ${token}`).send({ name: '只读成员', email: 'viewer@test.local', password: 'password123', role: 'member' });
+    assert.equal(viewer.status, 201);
+    viewerId = viewer.body.user.id;
+    viewerToken = (await request(app).post('/api/auth/login').send({ email: 'viewer@test.local', password: 'password123' })).body.token;
+
+    const hidden = await request(app).get('/api/projects').set('Authorization', `Bearer ${viewerToken}`);
+    assert.equal(hidden.body.projects.some((project) => project.id === restrictedProjectId), false);
+    assert.equal((await request(app).get(`/api/projects/${restrictedProjectId}`).set('Authorization', `Bearer ${viewerToken}`)).status, 403);
+
+    const duplicate = await request(app).post('/api/projects').set('Authorization', `Bearer ${viewerToken}`).send({ name: '受限项目' });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.body.error, '项目名称已存在，但当前账号没有该项目的访问权限');
+
+    const added = await request(app).post(`/api/projects/${restrictedProjectId}/members`).set('Authorization', `Bearer ${token}`).send({ userId: viewerId, role: 'viewer' });
+    assert.equal(added.status, 201);
+    assert.equal(added.body.member.role, 'viewer');
+    assert.equal(added.body.member.user.status, 'active');
+
+    const visible = await request(app).get(`/api/projects/${restrictedProjectId}`).set('Authorization', `Bearer ${viewerToken}`);
+    assert.equal(visible.status, 200);
+    assert.equal(visible.body.project.myRole, 'viewer');
+    assert.equal(visible.body.project.visibility, 'restricted');
+
+    const entry = (await request(app).get('/api/projects').set('Authorization', `Bearer ${viewerToken}`)).body.projects.find((project) => project.id === restrictedProjectId);
+    assert.equal(entry.myRole, 'viewer');
+    assert.equal(entry.memberCount, 2);
+
+    assert.equal((await request(app).post(`/api/projects/${restrictedProjectId}/updates`).set('Authorization', `Bearer ${viewerToken}`).send({ type: 'docs', title: '只读成员尝试写入' })).status, 403);
+    assert.equal((await request(app).post(`/api/projects/${restrictedProjectId}/todos`).set('Authorization', `Bearer ${viewerToken}`).send({ title: '只读成员尝试新建待办' })).status, 403);
+    assert.equal((await request(app).patch(`/api/projects/${restrictedProjectId}`).set('Authorization', `Bearer ${viewerToken}`).send({ description: '只读成员尝试修改' })).status, 403);
+
+    const list = await request(app).get(`/api/projects/${restrictedProjectId}/members`).set('Authorization', `Bearer ${viewerToken}`);
+    assert.equal(list.status, 200);
+    assert.equal(list.body.members.length, 2);
+    assert.equal(list.body.visibility, 'restricted');
+  });
+
+  test('项目管理员可以修改项目、调整成员，但创建人始终保留管理角色', async () => {
+    const promoted = await request(app).patch(`/api/projects/${restrictedProjectId}/members/${viewerId}`).set('Authorization', `Bearer ${token}`).send({ role: 'manager' });
+    assert.equal(promoted.status, 200);
+    assert.equal(promoted.body.member.role, 'manager');
+
+    const patched = await request(app).patch(`/api/projects/${restrictedProjectId}`).set('Authorization', `Bearer ${viewerToken}`).send({ description: '由项目管理员修改', visibility: 'team' });
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.project.description, '由项目管理员修改');
+    assert.equal(patched.body.project.visibility, 'team');
+    const restored = await request(app).patch(`/api/projects/${restrictedProjectId}`).set('Authorization', `Bearer ${viewerToken}`).send({ visibility: 'restricted' });
+    assert.equal(restored.status, 200);
+    assert.equal(restored.body.project.visibility, 'restricted');
+
+    assert.equal((await request(app).delete(`/api/projects/${restrictedProjectId}/members/${adminId}`).set('Authorization', `Bearer ${viewerToken}`)).status, 400);
+    assert.equal((await request(app).patch(`/api/projects/${restrictedProjectId}/members/${adminId}`).set('Authorization', `Bearer ${viewerToken}`).send({ role: 'viewer' })).status, 400);
+
+    const removed = await request(app).delete(`/api/projects/${restrictedProjectId}/members/${viewerId}`).set('Authorization', `Bearer ${token}`);
+    assert.equal(removed.status, 204);
+    assert.equal((await request(app).get(`/api/projects/${restrictedProjectId}/members`).set('Authorization', `Bearer ${token}`)).body.members.length, 1);
+  });
+
+  test('普通成员不能修改或删除他人的项目', async () => {
+    assert.equal((await request(app).patch(`/api/projects/${projectId}`).set('Authorization', `Bearer ${memberToken}`).send({ description: '越权修改' })).status, 403);
+    assert.equal((await request(app).delete(`/api/projects/${projectId}`).set('Authorization', `Bearer ${memberToken}`)).status, 403);
+  });
+
+  test('编辑角色只能修改自己提交的更新记录', async () => {
+    const adminUpdate = await request(app).post(`/api/projects/${projectId}/updates`).set('Authorization', `Bearer ${token}`).send({ type: 'feature', title: '管理员记录' });
+    assert.equal(adminUpdate.status, 201);
+    const forbidden = await request(app).patch(`/api/updates/${adminUpdate.body.update.id}`).set('Authorization', `Bearer ${memberToken}`).send({ title: '成员越权修改' });
+    assert.equal(forbidden.status, 403);
+
+    const own = await request(app).post(`/api/projects/${projectId}/updates`).set('Authorization', `Bearer ${memberToken}`).send({ type: 'feature', title: '成员自己的记录' });
+    assert.equal(own.status, 201);
+    const allowed = await request(app).patch(`/api/updates/${own.body.update.id}`).set('Authorization', `Bearer ${memberToken}`).send({ title: '成员修改自己的记录' });
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.body.update.title, '成员修改自己的记录');
+  });
+
+  test('API Key 提交更新同样受项目权限限制', async () => {
+    const added = await request(app).post(`/api/projects/${restrictedProjectId}/members`).set('Authorization', `Bearer ${token}`).send({ userId: viewerId, role: 'manager' });
+    assert.equal(added.status, 201);
+    const key = await request(app).post('/api/api-keys').set('Authorization', `Bearer ${viewerToken}`).send({ name: '受限项目 Key' });
+    assert.equal(key.status, 201);
+    assert.equal((await request(app).post(`/api/projects/${restrictedProjectId}/updates`).set('Authorization', `Bearer ${key.body.key.value}`).send({ type: 'docs', title: '项目管理员通过 API Key 提交' })).status, 201);
+
+    const removed = await request(app).delete(`/api/projects/${restrictedProjectId}/members/${viewerId}`).set('Authorization', `Bearer ${token}`);
+    assert.equal(removed.status, 204);
+    assert.equal((await request(app).post(`/api/projects/${restrictedProjectId}/updates`).set('Authorization', `Bearer ${key.body.key.value}`).send({ type: 'docs', title: '被移出项目后提交' })).status, 403);
+    const hidden = await request(app).get('/api/projects').set('Authorization', `Bearer ${key.body.key.value}`);
+    assert.equal(hidden.body.projects.some((project) => project.id === restrictedProjectId), false);
+  });
+
+  test('项目管理员可以删除自己管理的项目', async () => {
+    assert.equal((await request(app).delete(`/api/projects/${restrictedProjectId}`).set('Authorization', `Bearer ${token}`)).status, 204);
+    assert.equal((await request(app).get(`/api/projects/${restrictedProjectId}`).set('Authorization', `Bearer ${token}`)).status, 404);
+    assert.equal((await request(app).delete(`/api/projects/${memberOwnedProjectId}`).set('Authorization', `Bearer ${memberToken}`)).status, 204);
   });
 
   test('无认证请求会被拒绝', async () => {

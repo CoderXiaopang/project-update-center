@@ -5,17 +5,30 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { db, initializeDatabase } from './db.js';
 import { authenticate, createApiKeyValue, hashApiKey, publicUser, requireAdmin, signToken } from './auth.js';
+import {
+  PROJECT_ROLES,
+  PROJECT_VISIBILITIES,
+  ensureRowProjectAccess,
+  effectiveProjectRole,
+  findProjectMember,
+  listProjectMembers,
+  projectMemberRow,
+  requireProject,
+} from './permissions.js';
 
+const visibilitySchema = z.enum(PROJECT_VISIBILITIES);
 const projectSchema = z.object({
   name: z.string().trim().min(1, '项目名称不能为空').max(80),
   description: z.string().trim().max(500).default(''),
   currentVersion: z.string().trim().max(30).default('v0.1.0'),
+  visibility: visibilitySchema.default('team'),
 });
 const projectPatchSchema = z.object({
   name: z.string().trim().min(1, '项目名称不能为空').max(80).optional(),
   description: z.string().trim().max(500).optional(),
   currentVersion: z.string().trim().max(30).optional(),
   status: z.enum(['active', 'archived']).optional(),
+  visibility: visibilitySchema.optional(),
 });
 const updateSchema = z.object({
   type: z.enum(['feature', 'bugfix', 'improvement', 'ui', 'performance', 'docs', 'config', 'breaking', 'other']),
@@ -71,8 +84,22 @@ function isProjectNameConflict(error) {
     && String(error.message).includes('idx_projects_name_unique');
 }
 
-function projectRow(row) {
-  return { id: row.id, name: row.name, description: row.description, status: row.status, currentVersion: row.current_version, createdBy: row.created_by, createdAt: row.created_at, updatedAt: row.updated_at, updateCount: row.update_count ?? 0, openTodoCount: row.open_todo_count ?? 0 };
+function projectRow(row, myRole = null) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    status: row.status,
+    visibility: row.visibility || 'team',
+    currentVersion: row.current_version,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    updateCount: row.update_count ?? 0,
+    openTodoCount: row.open_todo_count ?? 0,
+    memberCount: row.member_count ?? 0,
+    myRole,
+  };
 }
 
 function updateRow(row) {
@@ -185,52 +212,104 @@ export function createApp() {
     res.status(204).end();
   });
 
-  app.get('/api/projects', authenticate, (_req, res) => {
+  app.get('/api/projects', authenticate, (req, res) => {
     const rows = db.prepare(`
       SELECT projects.*,
         (SELECT COUNT(*) FROM updates WHERE updates.project_id = projects.id) AS update_count,
-        (SELECT COUNT(*) FROM todos WHERE todos.project_id = projects.id AND todos.status != 'done') AS open_todo_count
+        (SELECT COUNT(*) FROM todos WHERE todos.project_id = projects.id AND todos.status != 'done') AS open_todo_count,
+        (SELECT COUNT(*) FROM project_members WHERE project_members.project_id = projects.id) AS member_count
       FROM projects ORDER BY projects.updated_at DESC
     `).all();
-    res.json({ projects: rows.map(projectRow) });
+    const projects = rows
+      .map((row) => ({ row, role: effectiveProjectRole(req.user, row) }))
+      .filter((entry) => entry.role)
+      .map((entry) => projectRow(entry.row, entry.role));
+    res.json({ projects });
   });
   app.post('/api/projects', authenticate, (req, res) => {
     const input = parse(projectSchema, req.body, res);
     if (!input) return;
     try {
-      const result = db.prepare('INSERT INTO projects (name, description, current_version, created_by) VALUES (?, ?, ?, ?)').run(input.name, input.description, input.currentVersion, req.user.id);
-      res.status(201).json({ project: projectRow(db.prepare('SELECT * FROM projects WHERE id = ?').get(result.lastInsertRowid)) });
+      const projectId = db.transaction(() => {
+        const result = db.prepare('INSERT INTO projects (name, description, current_version, visibility, created_by) VALUES (?, ?, ?, ?, ?)').run(input.name, input.description, input.currentVersion, input.visibility, req.user.id);
+        db.prepare("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'manager')").run(result.lastInsertRowid, req.user.id);
+        return Number(result.lastInsertRowid);
+      })();
+      const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
+      res.status(201).json({ project: projectRow(row, 'manager') });
     } catch (error) {
-      if (isProjectNameConflict(error)) return res.status(409).json({ error: '项目名称已存在' });
+      if (isProjectNameConflict(error)) {
+        const existing = db.prepare('SELECT * FROM projects WHERE lower(trim(name)) = lower(trim(?))').get(input.name);
+        if (existing && !effectiveProjectRole(req.user, existing)) {
+          return res.status(409).json({ error: '项目名称已存在，但当前账号没有该项目的访问权限' });
+        }
+        return res.status(409).json({ error: '项目名称已存在' });
+      }
       throw error;
     }
   });
-  app.get('/api/projects/:id', authenticate, (req, res) => {
-    const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
-    if (!row) return res.status(404).json({ error: '项目不存在' });
-    res.json({ project: projectRow(row) });
+  app.get('/api/projects/:id', authenticate, requireProject('view'), (req, res) => {
+    res.json({ project: projectRow(req.project, req.projectRole) });
   });
-  app.patch('/api/projects/:id', authenticate, (req, res) => {
+  app.patch('/api/projects/:id', authenticate, requireProject('manager'), (req, res) => {
     const input = parse(projectPatchSchema, req.body, res);
     if (!input) return;
-    const row = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
-    if (!row) return res.status(404).json({ error: '项目不存在' });
+    const row = req.project;
     try {
-      db.prepare("UPDATE projects SET name = ?, description = ?, current_version = ?, status = ?, updated_at = datetime('now') WHERE id = ?").run(input.name ?? row.name, input.description ?? row.description, input.currentVersion ?? row.current_version, input.status ?? row.status, row.id);
+      db.prepare("UPDATE projects SET name = ?, description = ?, current_version = ?, status = ?, visibility = ?, updated_at = datetime('now') WHERE id = ?").run(input.name ?? row.name, input.description ?? row.description, input.currentVersion ?? row.current_version, input.status ?? row.status, input.visibility ?? row.visibility, row.id);
     } catch (error) {
       if (isProjectNameConflict(error)) return res.status(409).json({ error: '项目名称已存在' });
       throw error;
     }
-    res.json({ project: projectRow(db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id)) });
+    const updated = db.prepare('SELECT * FROM projects WHERE id = ?').get(row.id);
+    res.json({ project: projectRow(updated, req.projectRole) });
   });
-  app.delete('/api/projects/:id', authenticate, requireAdmin, (req, res) => {
-    const result = db.prepare('DELETE FROM projects WHERE id = ?').run(req.params.id);
-    if (!result.changes) return res.status(404).json({ error: '项目不存在' });
+  app.delete('/api/projects/:id', authenticate, requireProject('manager'), (req, res) => {
+    db.prepare('DELETE FROM projects WHERE id = ?').run(req.project.id);
     res.status(204).end();
   });
 
-  app.get('/api/projects/:id/todos', authenticate, (req, res) => {
-    if (!db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: '项目不存在' });
+  app.get('/api/projects/:id/members', authenticate, requireProject('view'), (req, res) => {
+    res.json({ members: listProjectMembers(req.project.id), visibility: req.project.visibility, myRole: req.projectRole });
+  });
+  app.post('/api/projects/:id/members', authenticate, requireProject('manager'), (req, res) => {
+    const input = parse(z.object({ userId: z.number().int().positive(), role: z.enum(PROJECT_ROLES).default('viewer') }), req.body, res);
+    if (!input) return;
+    const user = db.prepare('SELECT id, status FROM users WHERE id = ?').get(input.userId);
+    if (!user) return res.status(404).json({ error: '用户不存在' });
+    if (user.status !== 'active') return res.status(400).json({ error: '该用户已停用，不能加入项目' });
+    if (input.userId === req.project.created_by && input.role !== 'manager') {
+      return res.status(400).json({ error: '项目创建人必须保留项目管理员角色' });
+    }
+    const existing = findProjectMember(req.project.id, input.userId);
+    if (existing) {
+      db.prepare('UPDATE project_members SET role = ? WHERE id = ?').run(input.role, existing.id);
+      return res.json({ member: projectMemberRow(findProjectMember(req.project.id, input.userId)) });
+    }
+    db.prepare('INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, ?)').run(req.project.id, input.userId, input.role);
+    res.status(201).json({ member: projectMemberRow(findProjectMember(req.project.id, input.userId)) });
+  });
+  app.patch('/api/projects/:id/members/:userId', authenticate, requireProject('manager'), (req, res) => {
+    const input = parse(z.object({ role: z.enum(PROJECT_ROLES) }), req.body, res);
+    if (!input) return;
+    const userId = Number(req.params.userId);
+    const member = findProjectMember(req.project.id, userId);
+    if (!member) return res.status(404).json({ error: '该用户不是项目成员' });
+    if (userId === req.project.created_by && input.role !== 'manager') {
+      return res.status(400).json({ error: '项目创建人必须保留项目管理员角色' });
+    }
+    db.prepare('UPDATE project_members SET role = ? WHERE id = ?').run(input.role, member.id);
+    res.json({ member: projectMemberRow(findProjectMember(req.project.id, userId)) });
+  });
+  app.delete('/api/projects/:id/members/:userId', authenticate, requireProject('manager'), (req, res) => {
+    const userId = Number(req.params.userId);
+    if (userId === req.project.created_by) return res.status(400).json({ error: '不能移除项目创建人' });
+    const result = db.prepare('DELETE FROM project_members WHERE project_id = ? AND user_id = ?').run(req.project.id, userId);
+    if (!result.changes) return res.status(404).json({ error: '该用户不是项目成员' });
+    res.status(204).end();
+  });
+
+  app.get('/api/projects/:id/todos', authenticate, requireProject('view'), (req, res) => {
     const query = parse(z.object({
       status: todoStatus.optional(),
       priority: todoPriority.optional(),
@@ -254,16 +333,15 @@ export function createApp() {
     });
     res.json({ todos: rows.map(todoRow) });
   });
-  app.post('/api/projects/:id/todos', authenticate, (req, res) => {
+  app.post('/api/projects/:id/todos', authenticate, requireProject('editor'), (req, res) => {
     const input = parse(todoSchema, req.body, res);
     if (!input) return;
-    if (!db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: '项目不存在' });
     if (!validAssignee(input.assigneeId)) return res.status(400).json({ error: '负责人不存在或已停用' });
     const result = db.prepare(`
       INSERT INTO todos (project_id, title, description, status, priority, due_date, assignee_id, created_by)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(req.params.id, input.title, input.description, input.status, input.priority, input.dueDate || null, input.assigneeId || null, req.user.id);
-    db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(req.params.id);
+    `).run(req.project.id, input.title, input.description, input.status, input.priority, input.dueDate || null, input.assigneeId || null, req.user.id);
+    db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(req.project.id);
     const row = db.prepare(`${todoSelect} WHERE todos.id = ?`).get(result.lastInsertRowid);
     res.status(201).json({ todo: todoRow(row) });
   });
@@ -272,6 +350,7 @@ export function createApp() {
     if (!input) return;
     const row = db.prepare('SELECT * FROM todos WHERE id = ?').get(req.params.id);
     if (!row) return res.status(404).json({ error: '待办不存在' });
+    if (!ensureRowProjectAccess(req, res, row.project_id, 'edit')) return;
     if (!validAssignee(input.assigneeId)) return res.status(400).json({ error: '负责人不存在或已停用' });
     db.prepare(`
       UPDATE todos SET title = ?, description = ?, status = ?, priority = ?, due_date = ?, assignee_id = ?, updated_at = datetime('now') WHERE id = ?
@@ -290,15 +369,15 @@ export function createApp() {
   app.delete('/api/todos/:id', authenticate, (req, res) => {
     const row = db.prepare('SELECT * FROM todos WHERE id = ?').get(req.params.id);
     if (!row) return res.status(404).json({ error: '待办不存在' });
-    if (req.user.role !== 'admin' && row.created_by !== req.user.id) return res.status(403).json({ error: '只能删除自己创建的待办' });
+    const access = ensureRowProjectAccess(req, res, row.project_id, 'edit');
+    if (!access) return;
+    if (access.role !== 'manager' && row.created_by !== req.user.id) return res.status(403).json({ error: '只能删除自己创建的待办' });
     db.prepare('DELETE FROM todos WHERE id = ?').run(row.id);
     db.prepare("UPDATE projects SET updated_at = datetime('now') WHERE id = ?").run(row.project_id);
     res.status(204).end();
   });
 
-  app.get('/api/projects/:id/updates', authenticate, (req, res) => {
-    const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id);
-    if (!project) return res.status(404).json({ error: '项目不存在' });
+  app.get('/api/projects/:id/updates', authenticate, requireProject('view'), (req, res) => {
     const query = parse(updateQuerySchema, req.query, res);
     if (!query) return;
     if (query.createdFrom && query.createdBefore && new Date(query.createdFrom) >= new Date(query.createdBefore)) return res.status(400).json({ error: '开始日期必须早于结束日期' });
@@ -320,14 +399,12 @@ export function createApp() {
     });
     res.json({ updates: rows.map(updateRow) });
   });
-  app.post('/api/projects/:id/updates', authenticate, (req, res) => {
+  app.post('/api/projects/:id/updates', authenticate, requireProject('editor'), (req, res) => {
     const input = parse(updateSchema, req.body, res);
     if (!input) return;
-    if (!db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id)) return res.status(404).json({ error: '项目不存在' });
-    const result = db.prepare(`INSERT INTO updates (project_id, type, title, content, version, affected_scope, created_by, created_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(req.params.id, input.type, input.title, input.content, input.version || null, input.affectedScope || null, req.user.id, req.authVia);
-    const project = db.prepare('SELECT current_version FROM projects WHERE id = ?').get(req.params.id);
-    const currentVersion = isNewerVersion(input.version, project.current_version) ? input.version : project.current_version;
-    db.prepare("UPDATE projects SET current_version = ?, updated_at = datetime('now') WHERE id = ?").run(currentVersion, req.params.id);
+    const result = db.prepare(`INSERT INTO updates (project_id, type, title, content, version, affected_scope, created_by, created_via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(req.project.id, input.type, input.title, input.content, input.version || null, input.affectedScope || null, req.user.id, req.authVia);
+    const currentVersion = isNewerVersion(input.version, req.project.current_version) ? input.version : req.project.current_version;
+    db.prepare("UPDATE projects SET current_version = ?, updated_at = datetime('now') WHERE id = ?").run(currentVersion, req.project.id);
     const row = db.prepare(`SELECT updates.*, users.name AS author_name, users.email AS author_email FROM updates JOIN users ON users.id = updates.created_by WHERE updates.id = ?`).get(result.lastInsertRowid);
     res.status(201).json({ update: updateRow(row) });
   });
@@ -336,7 +413,9 @@ export function createApp() {
     if (!input) return;
     const row = db.prepare('SELECT * FROM updates WHERE id = ?').get(req.params.id);
     if (!row) return res.status(404).json({ error: '更新记录不存在' });
-    if (req.user.role !== 'admin' && row.created_by !== req.user.id) return res.status(403).json({ error: '只能修改自己的记录' });
+    const access = ensureRowProjectAccess(req, res, row.project_id, 'edit');
+    if (!access) return;
+    if (access.role !== 'manager' && row.created_by !== req.user.id) return res.status(403).json({ error: '只能修改自己的记录' });
     db.prepare('UPDATE updates SET type = ?, title = ?, content = ?, version = ?, affected_scope = ? WHERE id = ?').run(input.type ?? row.type, input.title ?? row.title, input.content ?? row.content, input.version === undefined ? row.version : input.version, input.affectedScope === undefined ? row.affected_scope : input.affectedScope, row.id);
     const updated = db.prepare(`SELECT updates.*, users.name AS author_name, users.email AS author_email FROM updates JOIN users ON users.id = updates.created_by WHERE updates.id = ?`).get(row.id);
     res.json({ update: updateRow(updated) });
@@ -344,7 +423,9 @@ export function createApp() {
   app.delete('/api/updates/:id', authenticate, (req, res) => {
     const row = db.prepare('SELECT * FROM updates WHERE id = ?').get(req.params.id);
     if (!row) return res.status(404).json({ error: '更新记录不存在' });
-    if (req.user.role !== 'admin' && row.created_by !== req.user.id) return res.status(403).json({ error: '只能删除自己的记录' });
+    const access = ensureRowProjectAccess(req, res, row.project_id, 'edit');
+    if (!access) return;
+    if (access.role !== 'manager' && row.created_by !== req.user.id) return res.status(403).json({ error: '只能删除自己的记录' });
     db.prepare('DELETE FROM updates WHERE id = ?').run(row.id);
     res.status(204).end();
   });

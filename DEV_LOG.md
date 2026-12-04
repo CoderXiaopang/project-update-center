@@ -129,3 +129,13 @@
 - 修改的主要文件：线上 `/home/quxiaopang/project-update-center/server/db.js`、`server/app.js` 及构建产物；线上备份位于 `/home/quxiaopang/project-update-center-backups/20260817_160530`。
 - 测试结果：线上容器 healthy；`/api/health` 返回 200；同名项目数量为 1；临时项目重复创建返回 409，测试项目已清理。
 - 尚未解决的问题：公网入口仍为 HTTP，建议后续增加 HTTPS 或内网访问限制。
+
+## 2026-12-04 10:42:12 +08
+
+- 当前时间：2026-12-04 10:42:12 +08
+- 本次处理的问题：系统缺少项目级权限设置，所有已认证成员都能查看和修改全部项目。
+- 问题原因：账号只有 `admin`/`member` 两种全局角色，项目没有成员表和可见范围字段，接口只校验登录状态，没有按项目鉴权。
+- 解决方式：新增 `project_members` 表和 `projects.visibility`（`team`/`restricted`）；定义只读/可编辑/项目管理员三级项目角色，创建人自动成为项目管理员且不可降级或移除；项目、更新、待办接口统一按项目角色鉴权，`GET /projects` 只返回可见项目；新增项目成员增删改接口；前端增加“成员权限”设置页签、可见范围选择和只读态界面；同步更新 API 文档、README 与 Skill 说明。
+- 修改的主要文件：`server/db.js`、`server/permissions.js`、`server/app.js`、`src/App.jsx`、`src/components/ProjectSettingsModal.jsx`、`src/components/Dashboard.jsx`、`src/components/TodoList.jsx`、`src/components/Sidebar.jsx`、`src/components/ProjectModal.jsx`、`src/constants.js`、`src/styles.css`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`、`skill/project-update-center/SKILL.md`。
+- 测试结果：自动化测试 34/34 通过（新增 7 项权限用例）；Vite 生产构建、Node 语法检查和 `git diff --check` 通过；隔离数据库端到端脚本 22 项检查全部通过；旧数据迁移默认可见范围为 `team`，保持原有成员读写行为。
+- 尚未解决的问题：成员调整没有审计日志；跨项目权限仍需逐个项目配置；NAS 生产入口仍为 HTTP。

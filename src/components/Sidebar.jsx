@@ -1,4 +1,4 @@
-import { BookOpen, Braces, ChevronDown, FolderKanban, LogOut, Menu, Plus, Settings, Users, X } from 'lucide-react';
+import { BookOpen, Braces, ChevronDown, FolderKanban, Lock, LogOut, Menu, Plus, Settings, Users, X } from 'lucide-react';
 
 function Initial({ name }) { return <span className="project-initial">{name.slice(0, 1).toUpperCase()}</span>; }
 
@@ -18,7 +18,7 @@ export default function Sidebar({ projects, selectedId, onSelect, onCreate, user
         <div className="project-section">
           <div className="nav-heading"><span>我的项目</span><span>{projects.length}</span></div>
           <div className="project-list">
-            {projects.map((project) => <button key={project.id} className={view === 'dashboard' && selectedId === project.id ? 'active' : ''} onClick={() => { onSelect(project.id); navigate('dashboard'); }}><Initial name={project.name} /><span>{project.name}</span></button>)}
+            {projects.map((project) => <button key={project.id} className={view === 'dashboard' && selectedId === project.id ? 'active' : ''} onClick={() => { onSelect(project.id); navigate('dashboard'); }}><Initial name={project.name} /><span>{project.name}</span>{project.visibility === 'restricted' ? <i className="project-lock" aria-label="仅指定成员可见" title="仅指定成员可见"><Lock size={13} /></i> : null}</button>)}
             {!projects.length ? <p className="sidebar-empty">还没有项目</p> : null}
           </div>
           <button className="new-project-button" onClick={onCreate}><Plus size={18} />新建项目</button>

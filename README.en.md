@@ -9,6 +9,7 @@ A self-hosted project changelog platform for tracking features, bug fixes, impro
 - Create, switch, archive, edit, and delete multiple projects
 - Keep project names globally unique and automatically merge legacy duplicate projects with their updates and todos during upgrades
 - Share a project-scoped team task list with assignees, priorities, due dates, and status workflow
+- Assign project members as viewer, editor, or project manager, and choose team-wide or restricted visibility per project
 - Filter and search updates by every update type, keyword, date range, and version
 - Create, edit, and delete update records with author-aware permissions
 - Manage users and account status as an administrator

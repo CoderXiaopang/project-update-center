@@ -14,6 +14,23 @@ export const UPDATE_TYPES = [
 
 export const typeOf = (value) => UPDATE_TYPES.find((item) => item.value === value) || UPDATE_TYPES.at(-1);
 
+export const PROJECT_ROLES = [
+  { value: 'viewer', label: '只读', description: '可以查看项目内容，不能修改' },
+  { value: 'editor', label: '可编辑', description: '可以提交更新记录、创建和推进待办' },
+  { value: 'manager', label: '项目管理员', description: '可以修改项目资料和成员权限' },
+];
+
+export const projectRoleOf = (value) => PROJECT_ROLES.find((item) => item.value === value) || null;
+export const canEditProject = (role) => role === 'editor' || role === 'manager';
+export const canManageProject = (role) => role === 'manager';
+
+export const PROJECT_VISIBILITIES = [
+  { value: 'team', label: '团队可见', description: '所有成员都能查看，默认拥有可编辑权限' },
+  { value: 'restricted', label: '仅指定成员', description: '只有成员列表中的用户可以查看' },
+];
+
+export const projectVisibilityOf = (value) => PROJECT_VISIBILITIES.find((item) => item.value === value) || PROJECT_VISIBILITIES[0];
+
 export const UPDATE_DATE_PRESETS = [
   { value: 'all', label: '全部日期' },
   { value: 'today', label: '今天' },

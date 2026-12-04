@@ -64,6 +64,13 @@ function mergeDuplicateProjects() {
   for (const { normalized_name: normalizedName } of duplicateNames) merge(normalizedName);
 }
 
+function ensureProjectColumns() {
+  const columns = db.prepare('PRAGMA table_info(projects)').all().map((column) => column.name);
+  if (!columns.includes('visibility')) {
+    db.exec("ALTER TABLE projects ADD COLUMN visibility TEXT NOT NULL DEFAULT 'team' CHECK(visibility IN ('team', 'restricted'));");
+  }
+}
+
 export function initializeDatabase() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -93,9 +100,19 @@ export function initializeDatabase() {
       description TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'archived')),
       current_version TEXT NOT NULL DEFAULT 'v0.1.0',
+      visibility TEXT NOT NULL DEFAULT 'team' CHECK(visibility IN ('team', 'restricted')),
       created_by INTEGER NOT NULL REFERENCES users(id),
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS project_members (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('viewer', 'editor', 'manager')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(project_id, user_id)
     );
 
     CREATE TABLE IF NOT EXISTS updates (
@@ -129,10 +146,16 @@ export function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_updates_type ON updates(type);
     CREATE INDEX IF NOT EXISTS idx_todos_project_status ON todos(project_id, status, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_todos_assignee ON todos(assignee_id);
+    CREATE INDEX IF NOT EXISTS idx_project_members_user ON project_members(user_id);
   `);
 
+  ensureProjectColumns();
   mergeDuplicateProjects();
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name_unique ON projects(lower(trim(name)));');
+  db.exec(`
+    INSERT OR IGNORE INTO project_members (project_id, user_id, role)
+    SELECT id, created_by, 'manager' FROM projects;
+  `);
 
   const adminEmail = (process.env.ADMIN_EMAIL || 'admin@example.com').toLowerCase();
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(adminEmail);
@@ -144,5 +167,5 @@ export function initializeDatabase() {
 }
 
 export function resetDatabaseForTests() {
-  db.exec('DELETE FROM todos; DELETE FROM updates; DELETE FROM projects; DELETE FROM api_keys; DELETE FROM users;');
+  db.exec('DELETE FROM todos; DELETE FROM updates; DELETE FROM project_members; DELETE FROM projects; DELETE FROM api_keys; DELETE FROM users;');
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, session } from './api.js';
-import { updateDateBounds } from './constants.js';
+import { canManageProject, updateDateBounds } from './constants.js';
 import ApiKeysView from './components/ApiKeysView.jsx';
 import Dashboard from './components/Dashboard.jsx';
 import Login from './components/Login.jsx';
@@ -40,6 +40,10 @@ export default function App() {
   async function toggleUser(target) { const data = await api(`/users/${target.id}`, { method: 'PATCH', body: JSON.stringify({ status: target.status === 'active' ? 'disabled' : 'active' }) }); setUsers((old) => old.map((item) => item.id === target.id ? data.user : item)); notify(data.user.status === 'active' ? '用户已启用' : '用户已停用'); }
   async function createKey(name) { const data = await api('/api-keys', { method: 'POST', body: JSON.stringify({ name }) }); const list = await api('/api-keys'); setKeys(list.keys); return data.key; }
   async function deleteKey(id) { if (!window.confirm('确定撤销这个 API Key？使用它的脚本将立即失效。')) return; await api(`/api-keys/${id}`, { method: 'DELETE' }); setKeys((old) => old.filter((key) => key.id !== id)); notify('API Key 已撤销'); }
+  async function loadProjectMembers(projectId) { const data = await api(`/projects/${projectId}/members`); return data.members; }
+  async function addProjectMember(userId, role) { const data = await api(`/projects/${selectedId}/members`, { method: 'POST', body: JSON.stringify({ userId, role }) }); await loadProjects(); return data.member; }
+  async function updateProjectMember(userId, role) { const data = await api(`/projects/${selectedId}/members/${userId}`, { method: 'PATCH', body: JSON.stringify({ role }) }); await loadProjects(); return data.member; }
+  async function removeProjectMember(userId) { await api(`/projects/${selectedId}/members/${userId}`, { method: 'DELETE' }); await loadProjects(); }
 
   if (loading && !user) return <div className="boot-screen">正在启动项目更新中心…</div>;
   if (!user) return <Login onLogin={login} />;
@@ -48,7 +52,7 @@ export default function App() {
     {view === 'users' ? <UsersView users={users} onCreate={createUser} onToggle={toggleUser} /> : null}
     {view === 'apiKeys' ? <ApiKeysView keys={keys} onCreate={createKey} onDelete={deleteKey} /> : null}
     {modal?.type === 'project' ? <ProjectModal onClose={() => setModal(null)} onSubmit={createProject} /> : null}
-    {modal?.type === 'projectSettings' && selected ? <ProjectSettingsModal project={selected} canDelete={user.role === 'admin'} onClose={() => setModal(null)} onSubmit={updateProject} onDelete={deleteProject} /> : null}
+    {modal?.type === 'projectSettings' && selected ? <ProjectSettingsModal project={selected} canManage={canManageProject(selected.myRole)} currentUser={user} teamMembers={members} onLoadMembers={loadProjectMembers} onAddMember={addProjectMember} onUpdateMember={updateProjectMember} onRemoveMember={removeProjectMember} onClose={() => setModal(null)} onSubmit={updateProject} onDelete={deleteProject} /> : null}
     {modal?.type === 'update' && selected ? <UpdateModal project={selected} update={modal.update} onClose={() => setModal(null)} onSubmit={(form) => saveUpdate(form, modal.update)} /> : null}
     {modal?.type === 'todo' && selected ? <TodoModal project={selected} todo={modal.todo} members={members} onClose={() => setModal(null)} onSubmit={(form) => saveTodo(form, modal.todo)} /> : null}
     {notice ? <div className="toast" role="status">{notice}</div> : null}
