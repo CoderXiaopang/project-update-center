@@ -185,6 +185,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .member-add select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #dce0e8; border-radius: 8px; background: #fff; color: var(--text); }
 .member-add .primary-button { justify-self: start; }
 .member-hint { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
+.scope-select select { min-height: 38px; padding: 0 10px; border: 1px solid #dce0e8; border-radius: 8px; color: #4f5668; background: #fff; font-size: 12px; }
+.scope-select select:disabled { color: #9aa1b1; background: #f7f8fb; }
+.scope-note { color: #858c9d; font-size: 12px; }
+.page-error { max-width: 1100px; margin: 0 auto 16px; }
+.management-page .table-card table { min-width: 880px; }
 @media (max-width: 760px) {
   .modal-tabs { padding: 12px 18px 0; }
   .modal-tabs button { flex: 1; justify-content: center; min-height: 44px; }
@@ -194,4 +199,5 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .member-role select { width: 100%; min-height: 44px; }
   .member-row .table-action { grid-column: 1 / -1; justify-content: center; width: 100%; min-height: 44px; }
   .member-add .primary-button { width: 100%; justify-self: stretch; }
+  .scope-select select { width: 100%; min-height: 44px; }
 }

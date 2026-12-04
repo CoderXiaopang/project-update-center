@@ -61,9 +61,14 @@ Content-Type: application/json
 | `editor` 可编辑 | 支持 | 支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | `manager` 项目管理员 | 支持 | 支持 | 支持 | 支持 | 支持 | 支持 |
 
+账号的 `projectScope` 控制可见的项目范围：
+
+- `assigned`（新建成员默认）：只能看到自己出现在成员列表中的项目。
+- `all`：可以看到所有团队可见项目。
+
 项目的可见范围由 `visibility` 控制：
 
-- `team`（默认）：所有启用的成员都能查看该项目；未单独加入成员列表的成员按 `editor` 处理。
+- `team`（默认）：项目范围为 `all` 的启用成员都能查看该项目；未单独加入成员列表的成员按 `editor` 处理。
 - `restricted`：只有成员列表中的用户和系统管理员可以访问。
 
 > 创建项目的人会自动成为该项目的 `manager`，并且不能被降级或移除。单独加入成员列表的用户按列表中的角色生效，因此可以在团队可见项目里把某个成员限制为只读。
@@ -111,6 +116,7 @@ Content-Type: application/json
 | `name` | string | 显示名称 |
 | `role` | string | `admin` 或 `member` |
 | `status` | string | `active` 或 `disabled` |
+| `projectScope` | string | 项目范围：`all`（可以看到全部团队可见项目）或 `assigned`（只能看到被加入的项目） |
 | `createdAt` | string | 创建时间（UTC） |
 
 ### 项目对象
@@ -249,6 +255,7 @@ curl "$API_BASE_URL/users" \
 | `name` | 是 | 1～50 个字符 |
 | `password` | 是 | 至少 8 个字符 |
 | `role` | 否 | `admin` 或 `member`，默认 `member` |
+| `projectScope` | 否 | `assigned`（默认，只能看到被加入的项目）或 `all`（可以看到全部团队可见项目） |
 
 ```bash
 curl -X POST "$API_BASE_URL/users" \
@@ -258,17 +265,20 @@ curl -X POST "$API_BASE_URL/users" \
     "email": "developer@example.com",
     "name": "开发成员",
     "password": "<至少8位密码>",
-    "role": "member"
+    "role": "member",
+    "projectScope": "assigned"
   }'
 ```
 
 成功响应 `201`：`{"user": <用户对象>}`。邮箱重复返回 `409`。
 
+> 新成员的默认项目范围是 `assigned`，创建后只能看到被加入的项目。需要在对应项目的“成员权限”里添加该用户（或调用 `POST /projects/:id/members`）后，他才能看到该项目。
+
 ### 修改用户
 
 `PATCH /users/:id`
 
-请求体可按需提交 `name`、`role`、`status`、`password`：
+请求体可按需提交 `name`、`role`、`status`、`password`、`projectScope`：
 
 ```bash
 curl -X PATCH "$API_BASE_URL/users/2" \
@@ -280,6 +290,7 @@ curl -X PATCH "$API_BASE_URL/users/2" \
 - `role`：`admin` 或 `member`。
 - `status`：`active` 或 `disabled`。
 - `password`：至少 8 个字符。
+- `projectScope`：`assigned` 或 `all`，修改后立即影响该账号可见的项目范围。
 - 当前管理员不能停用自己，也不能降低自己的管理员权限。
 
 成功响应 `200`：`{"user": <用户对象>}`。

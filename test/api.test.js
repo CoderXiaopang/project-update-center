@@ -179,9 +179,13 @@ describe('项目更新中心 API', { concurrency: false }, () => {
   test('团队成员列表只返回启用中的用户', async () => {
     const created = await request(app).post('/api/users').set('Authorization', `Bearer ${token}`).send({ name: '协作成员', email: 'collaborator@test.local', password: 'password123', role: 'member' });
     assert.equal(created.status, 201);
+    assert.equal(created.body.user.projectScope, 'assigned');
     memberId = created.body.user.id;
     const login = await request(app).post('/api/auth/login').send({ email: 'collaborator@test.local', password: 'password123' });
     memberToken = login.body.token;
+    const broadened = await request(app).patch(`/api/users/${memberId}`).set('Authorization', `Bearer ${token}`).send({ projectScope: 'all' });
+    assert.equal(broadened.status, 200);
+    assert.equal(broadened.body.user.projectScope, 'all');
     const list = await request(app).get('/api/team-members').set('Authorization', `Bearer ${memberToken}`);
     assert.equal(list.status, 200);
     assert.deepEqual(list.body.members.map((member) => member.name), ['协作成员', '系统管理员']);
@@ -254,6 +258,42 @@ describe('项目更新中心 API', { concurrency: false }, () => {
 
     const submitted = await request(app).post(`/api/projects/${memberOwnedProjectId}/updates`).set('Authorization', `Bearer ${memberToken}`).send({ type: 'feature', title: '成员提交更新' });
     assert.equal(submitted.status, 201);
+  });
+
+  test('仅指定项目范围的成员默认只能看到被加入的项目', async () => {
+    const created = await request(app).post('/api/users').set('Authorization', `Bearer ${token}`).send({ name: '范围成员', email: 'scoped@test.local', password: 'password123', role: 'member' });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.user.projectScope, 'assigned');
+    const scopedId = created.body.user.id;
+    const scopedToken = (await request(app).post('/api/auth/login').send({ email: 'scoped@test.local', password: 'password123' })).body.token;
+
+    const empty = await request(app).get('/api/projects').set('Authorization', `Bearer ${scopedToken}`);
+    assert.equal(empty.status, 200);
+    assert.equal(empty.body.projects.length, 0);
+    assert.equal((await request(app).get(`/api/projects/${projectId}`).set('Authorization', `Bearer ${scopedToken}`)).status, 403);
+
+    const own = await request(app).post('/api/projects').set('Authorization', `Bearer ${scopedToken}`).send({ name: '范围成员自建项目' });
+    assert.equal(own.status, 201);
+    assert.equal(own.body.project.myRole, 'manager');
+    const ownList = await request(app).get('/api/projects').set('Authorization', `Bearer ${scopedToken}`);
+    assert.deepEqual(ownList.body.projects.map((project) => project.id), [own.body.project.id]);
+
+    const added = await request(app).post(`/api/projects/${projectId}/members`).set('Authorization', `Bearer ${token}`).send({ userId: scopedId, role: 'viewer' });
+    assert.equal(added.status, 201);
+    const scopedList = await request(app).get('/api/projects').set('Authorization', `Bearer ${scopedToken}`);
+    assert.deepEqual(scopedList.body.projects.map((project) => project.id).sort((a, b) => a - b), [projectId, own.body.project.id].sort((a, b) => a - b));
+    assert.equal(scopedList.body.projects.find((project) => project.id === projectId).myRole, 'viewer');
+    assert.equal((await request(app).post(`/api/projects/${projectId}/updates`).set('Authorization', `Bearer ${scopedToken}`).send({ type: 'docs', title: '只读写入' })).status, 403);
+
+    await request(app).patch(`/api/projects/${projectId}/members/${scopedId}`).set('Authorization', `Bearer ${token}`).send({ role: 'editor' });
+    assert.equal((await request(app).post(`/api/projects/${projectId}/updates`).set('Authorization', `Bearer ${scopedToken}`).send({ type: 'docs', title: '可编辑写入' })).status, 201);
+
+    const broadened = await request(app).patch(`/api/users/${scopedId}`).set('Authorization', `Bearer ${token}`).send({ projectScope: 'all' });
+    assert.equal(broadened.status, 200);
+    assert.equal(broadened.body.user.projectScope, 'all');
+    const allList = await request(app).get('/api/projects').set('Authorization', `Bearer ${scopedToken}`);
+    assert.equal(allList.body.projects.some((project) => project.id === projectId), true);
+    assert.equal(allList.body.projects.find((project) => project.id === projectId).myRole, 'editor');
   });
 
   test('受限项目对未加入的成员隐藏，并且只读成员不能写入', async () => {

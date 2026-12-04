@@ -139,3 +139,13 @@
 - 修改的主要文件：`server/db.js`、`server/permissions.js`、`server/app.js`、`src/App.jsx`、`src/components/ProjectSettingsModal.jsx`、`src/components/Dashboard.jsx`、`src/components/TodoList.jsx`、`src/components/Sidebar.jsx`、`src/components/ProjectModal.jsx`、`src/constants.js`、`src/styles.css`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`、`skill/project-update-center/SKILL.md`。
 - 测试结果：自动化测试 34/34 通过（新增 7 项权限用例）；Vite 生产构建、Node 语法检查和 `git diff --check` 通过；隔离数据库端到端脚本 22 项检查全部通过；旧数据迁移默认可见范围为 `team`，保持原有成员读写行为。
 - 尚未解决的问题：成员调整没有审计日志；跨项目权限仍需逐个项目配置；NAS 生产入口仍为 HTTP。
+
+## 2026-12-04 11:35:00 +08
+
+- 当前时间：2026-12-04 11:35:00 +08
+- 本次处理的问题：新建的成员账号能看到全部项目，无法实现“只给某个人看其中一两个项目”。
+- 问题原因：上一版把项目可见性做成了“团队可见＝所有成员都能看”，且新建成员默认就是该状态，账号侧没有任何限制范围的开关。
+- 解决方式：给账号增加 `projectScope`（`assigned` 仅指定项目 / `all` 全部项目）；`assigned` 账号只有出现在项目成员列表中才能看到该项目，`all` 账号保持原有团队可见逻辑；新建成员默认 `assigned`，既有账号默认 `all` 保持兼容；用户管理页增加“项目范围”列和新建时的范围选择；项目设置中的“成员权限”页签继续用于把成员加入具体项目。
+- 修改的主要文件：`server/db.js`、`server/auth.js`、`server/permissions.js`、`server/app.js`、`src/App.jsx`、`src/components/UsersView.jsx`、`src/constants.js`、`src/styles.css`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`、`skill/project-update-center/SKILL.md`。
+- 测试结果：自动化测试 35/35 通过（新增“仅指定项目范围的成员默认只能看到被加入的项目”用例）；Vite 生产构建、Node 语法检查和 `git diff --check` 通过。
+- 尚未解决的问题：账号范围仍只能逐个用户切换，没有批量设置入口；成员调整没有审计日志；NAS 生产入口仍为 HTTP。

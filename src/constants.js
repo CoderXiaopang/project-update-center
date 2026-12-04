@@ -31,6 +31,13 @@ export const PROJECT_VISIBILITIES = [
 
 export const projectVisibilityOf = (value) => PROJECT_VISIBILITIES.find((item) => item.value === value) || PROJECT_VISIBILITIES[0];
 
+export const USER_PROJECT_SCOPES = [
+  { value: 'assigned', label: '仅指定项目', description: '只能看到项目成员列表里加入的项目' },
+  { value: 'all', label: '全部项目', description: '可以看到所有团队可见的项目' },
+];
+
+export const projectScopeOf = (value) => USER_PROJECT_SCOPES.find((item) => item.value === value) || USER_PROJECT_SCOPES[0];
+
 export const UPDATE_DATE_PRESETS = [
   { value: 'all', label: '全部日期' },
   { value: 'today', label: '今天' },

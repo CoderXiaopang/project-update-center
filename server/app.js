@@ -173,10 +173,10 @@ export function createApp() {
     res.json({ members });
   });
   app.post('/api/users', authenticate, requireAdmin, (req, res) => {
-    const input = parse(z.object({ email: z.string().email(), name: z.string().trim().min(1).max(50), password: z.string().min(8, '密码至少 8 位'), role: z.enum(['admin', 'member']).default('member') }), req.body, res);
+    const input = parse(z.object({ email: z.string().email(), name: z.string().trim().min(1).max(50), password: z.string().min(8, '密码至少 8 位'), role: z.enum(['admin', 'member']).default('member'), projectScope: z.enum(['all', 'assigned']).default('assigned') }), req.body, res);
     if (!input) return;
     try {
-      const result = db.prepare('INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, ?)').run(input.email.toLowerCase(), input.name, bcrypt.hashSync(input.password, 12), input.role);
+      const result = db.prepare('INSERT INTO users (email, name, password_hash, role, project_scope) VALUES (?, ?, ?, ?, ?)').run(input.email.toLowerCase(), input.name, bcrypt.hashSync(input.password, 12), input.role, input.projectScope);
       res.status(201).json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(result.lastInsertRowid)) });
     } catch (error) {
       if (String(error).includes('UNIQUE')) return res.status(409).json({ error: '该邮箱已存在' });
@@ -184,13 +184,13 @@ export function createApp() {
     }
   });
   app.patch('/api/users/:id', authenticate, requireAdmin, (req, res) => {
-    const input = parse(z.object({ name: z.string().trim().min(1).max(50).optional(), role: z.enum(['admin', 'member']).optional(), status: z.enum(['active', 'disabled']).optional(), password: z.string().min(8).optional() }), req.body, res);
+    const input = parse(z.object({ name: z.string().trim().min(1).max(50).optional(), role: z.enum(['admin', 'member']).optional(), status: z.enum(['active', 'disabled']).optional(), password: z.string().min(8).optional(), projectScope: z.enum(['all', 'assigned']).optional() }), req.body, res);
     if (!input) return;
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
     if (!user) return res.status(404).json({ error: '用户不存在' });
     if (user.id === req.user.id && input.status === 'disabled') return res.status(400).json({ error: '不能停用当前账号' });
     if (user.id === req.user.id && input.role && input.role !== 'admin') return res.status(400).json({ error: '不能降低当前管理员账号的权限' });
-    db.prepare('UPDATE users SET name = ?, role = ?, status = ?, password_hash = ? WHERE id = ?').run(input.name ?? user.name, input.role ?? user.role, input.status ?? user.status, input.password ? bcrypt.hashSync(input.password, 12) : user.password_hash, user.id);
+    db.prepare('UPDATE users SET name = ?, role = ?, status = ?, password_hash = ?, project_scope = ? WHERE id = ?').run(input.name ?? user.name, input.role ?? user.role, input.status ?? user.status, input.password ? bcrypt.hashSync(input.password, 12) : user.password_hash, input.projectScope ?? user.project_scope, user.id);
     res.json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) });
   });
 

@@ -32,6 +32,7 @@ The client automatically derives the project name and commit from the current Gi
 - Search the project's updates for the commit before submission. Treat an existing commit as success with `duplicate: true` and do not create another record.
 - Append the Git commit to `content` when it is not already present.
 - Respect project permissions: the client can only list projects the API key's account can access, and `POST /projects/:id/updates` requires at least the `editor` project role. A `409 项目名称已存在，但当前账号没有该项目的访问权限` means the project exists but the account is not a member; ask the project owner to add the account instead of guessing.
+- An account may be scoped to `projectScope: assigned`, in which case only projects it was explicitly added to are visible. Auto-creating a project still succeeds because the creator is added as that project's manager.
 - Accept configured HTTP endpoints. Keep Bearer authentication for both HTTP and HTTPS.
 - Report success only for a `201` response. Report the HTTP status and server error on failure without inventing a successful result.
 

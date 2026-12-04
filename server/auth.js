@@ -52,5 +52,5 @@ export function requireAdmin(req, res, next) {
 }
 
 export function publicUser(user) {
-  return { id: user.id, email: user.email, name: user.name, role: user.role, status: user.status, createdAt: user.created_at };
+  return { id: user.id, email: user.email, name: user.name, role: user.role, status: user.status, projectScope: user.project_scope, createdAt: user.created_at };
 }

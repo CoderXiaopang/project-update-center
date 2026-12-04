@@ -71,6 +71,13 @@ function ensureProjectColumns() {
   }
 }
 
+function ensureUserColumns() {
+  const columns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
+  if (!columns.includes('project_scope')) {
+    db.exec("ALTER TABLE users ADD COLUMN project_scope TEXT NOT NULL DEFAULT 'all' CHECK(project_scope IN ('all', 'assigned'));");
+  }
+}
+
 export function initializeDatabase() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -80,6 +87,7 @@ export function initializeDatabase() {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('admin', 'member')),
       status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'disabled')),
+      project_scope TEXT NOT NULL DEFAULT 'all' CHECK(project_scope IN ('all', 'assigned')),
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -150,6 +158,7 @@ export function initializeDatabase() {
   `);
 
   ensureProjectColumns();
+  ensureUserColumns();
   mergeDuplicateProjects();
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name_unique ON projects(lower(trim(name)));');
   db.exec(`

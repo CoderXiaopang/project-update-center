@@ -23,6 +23,7 @@ export function effectiveProjectRole(user, project) {
   if (user.role === 'admin') return 'manager';
   const member = db.prepare('SELECT role FROM project_members WHERE project_id = ? AND user_id = ?').get(project.id, user.id);
   if (member) return member.role;
+  if (user.project_scope === 'assigned') return null;
   return project.visibility === 'team' ? 'editor' : null;
 }
 
