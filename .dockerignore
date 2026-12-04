@@ -11,6 +11,8 @@ coverage
 .DS_Store
 skill
 scripts
+!scripts/build-docs.mjs
 test
 design-system
 *.md
+!API.md
