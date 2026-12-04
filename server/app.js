@@ -8,11 +8,13 @@ import { authenticate, createApiKeyValue, hashApiKey, publicUser, requireAdmin, 
 import {
   PROJECT_ROLES,
   PROJECT_VISIBILITIES,
+  apiKeyProjects,
   ensureRowProjectAccess,
-  effectiveProjectRole,
   findProjectMember,
   listProjectMembers,
+  projectAccess,
   projectMemberRow,
+  requestProjectRole,
   requireProject,
 } from './permissions.js';
 
@@ -49,6 +51,16 @@ const updateQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
   createdFrom: z.string().datetime({ offset: true }).optional(),
   createdBefore: z.string().datetime({ offset: true }).optional(),
+});
+const apiKeySchema = z.object({
+  name: z.string().trim().min(1).max(50),
+  scope: z.enum(['all', 'assigned']).default('all'),
+  projectIds: z.array(z.number().int().positive()).max(200).optional(),
+});
+const apiKeyPatchSchema = z.object({
+  name: z.string().trim().min(1).max(50).optional(),
+  scope: z.enum(['all', 'assigned']).optional(),
+  projectIds: z.array(z.number().int().positive()).max(200).optional(),
 });
 const todoStatus = z.enum(['todo', 'in_progress', 'done']);
 const todoPriority = z.enum(['low', 'medium', 'high', 'urgent']);
@@ -134,6 +146,27 @@ function validAssignee(id) {
   return id == null || Boolean(db.prepare("SELECT id FROM users WHERE id = ? AND status = 'active'").get(id));
 }
 
+function resolveKeyProjects(req, res, scope, projectIds) {
+  if (scope !== 'assigned') return { projectIds: [] };
+  const ids = [...new Set((projectIds || []).map(Number))];
+  if (!ids.length) {
+    res.status(400).json({ error: '限定项目的 API Key 至少需要选择一个项目' });
+    return null;
+  }
+  for (const id of ids) {
+    const { project, role } = projectAccess(req, id);
+    if (!project) {
+      res.status(400).json({ error: `项目 ${id} 不存在` });
+      return null;
+    }
+    if (!role) {
+      res.status(400).json({ error: `没有项目「${project.name}」的访问权限` });
+      return null;
+    }
+  }
+  return { projectIds: ids };
+}
+
 function isNewerVersion(candidate, current) {
   const parts = (value) => String(value || '').match(/\d+/g)?.slice(0, 3).map(Number);
   const next = parts(candidate);
@@ -195,16 +228,38 @@ export function createApp() {
   });
 
   app.get('/api/api-keys', authenticate, (req, res) => {
-    const keys = db.prepare('SELECT id, name, prefix, last_used_at, created_at FROM api_keys WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC').all(req.user.id)
-      .map((key) => ({ id: key.id, name: key.name, prefix: key.prefix, lastUsedAt: key.last_used_at, createdAt: key.created_at }));
+    const keys = db.prepare('SELECT id, name, prefix, scope, last_used_at, created_at FROM api_keys WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC').all(req.user.id)
+      .map((key) => ({ id: key.id, name: key.name, prefix: key.prefix, scope: key.scope, projects: apiKeyProjects(key.id), lastUsedAt: key.last_used_at, createdAt: key.created_at }));
     res.json({ keys });
   });
   app.post('/api/api-keys', authenticate, (req, res) => {
-    const input = parse(z.object({ name: z.string().trim().min(1).max(50) }), req.body, res);
+    const input = parse(apiKeySchema, req.body, res);
     if (!input) return;
+    const targets = resolveKeyProjects(req, res, input.scope, input.projectIds);
+    if (!targets) return;
     const value = createApiKeyValue();
-    const result = db.prepare('INSERT INTO api_keys (user_id, name, prefix, key_hash) VALUES (?, ?, ?, ?)').run(req.user.id, input.name, value.slice(0, 11), hashApiKey(value));
-    res.status(201).json({ key: { id: Number(result.lastInsertRowid), name: input.name, prefix: value.slice(0, 11), value } });
+    const keyId = db.transaction(() => {
+      const result = db.prepare('INSERT INTO api_keys (user_id, name, prefix, key_hash, scope) VALUES (?, ?, ?, ?, ?)').run(req.user.id, input.name, value.slice(0, 11), hashApiKey(value), input.scope);
+      const inserted = Number(result.lastInsertRowid);
+      for (const projectId of targets.projectIds) db.prepare('INSERT INTO api_key_projects (api_key_id, project_id) VALUES (?, ?)').run(inserted, projectId);
+      return inserted;
+    })();
+    res.status(201).json({ key: { id: keyId, name: input.name, prefix: value.slice(0, 11), scope: input.scope, projects: apiKeyProjects(keyId), value } });
+  });
+  app.patch('/api/api-keys/:id', authenticate, (req, res) => {
+    const input = parse(apiKeyPatchSchema, req.body, res);
+    if (!input) return;
+    const key = db.prepare('SELECT * FROM api_keys WHERE id = ? AND user_id = ? AND revoked_at IS NULL').get(req.params.id, req.user.id);
+    if (!key) return res.status(404).json({ error: 'API Key 不存在' });
+    const scope = input.scope || key.scope;
+    const targets = resolveKeyProjects(req, res, scope, input.projectIds === undefined ? apiKeyProjects(key.id).map((item) => item.id) : input.projectIds);
+    if (!targets) return;
+    db.transaction(() => {
+      db.prepare('UPDATE api_keys SET name = ?, scope = ? WHERE id = ?').run(input.name ?? key.name, scope, key.id);
+      db.prepare('DELETE FROM api_key_projects WHERE api_key_id = ?').run(key.id);
+      for (const projectId of targets.projectIds) db.prepare('INSERT INTO api_key_projects (api_key_id, project_id) VALUES (?, ?)').run(key.id, projectId);
+    })();
+    res.json({ key: { id: key.id, name: input.name ?? key.name, prefix: key.prefix, scope, projects: apiKeyProjects(key.id), lastUsedAt: key.last_used_at, createdAt: key.created_at } });
   });
   app.delete('/api/api-keys/:id', authenticate, (req, res) => {
     const result = db.prepare("UPDATE api_keys SET revoked_at = datetime('now') WHERE id = ? AND user_id = ? AND revoked_at IS NULL").run(req.params.id, req.user.id);
@@ -221,7 +276,7 @@ export function createApp() {
       FROM projects ORDER BY projects.updated_at DESC
     `).all();
     const projects = rows
-      .map((row) => ({ row, role: effectiveProjectRole(req.user, row) }))
+      .map((row) => ({ row, role: requestProjectRole(req, row) }))
       .filter((entry) => entry.role)
       .map((entry) => projectRow(entry.row, entry.role));
     res.json({ projects });
@@ -240,7 +295,7 @@ export function createApp() {
     } catch (error) {
       if (isProjectNameConflict(error)) {
         const existing = db.prepare('SELECT * FROM projects WHERE lower(trim(name)) = lower(trim(?))').get(input.name);
-        if (existing && !effectiveProjectRole(req.user, existing)) {
+        if (existing && !requestProjectRole(req, existing)) {
           return res.status(409).json({ error: '项目名称已存在，但当前账号没有该项目的访问权限' });
         }
         return res.status(409).json({ error: '项目名称已存在' });

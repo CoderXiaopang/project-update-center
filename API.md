@@ -42,6 +42,7 @@ Content-Type: application/json
 - JWT：登录后获得，有效期 7 天，适合网页或短期调用。
 - API Key：以 `yd_` 开头，不自动过期，适合 CI/CD 和自动化脚本。
 - API Key 继承创建人的账号权限；账号停用后，该账号的 JWT 和 API Key 均不可用。
+- API Key 还可以额外限定项目范围（`scope: assigned`），此时它只能访问创建人指定的项目，即使创建人本人能看到更多项目。
 - API Key 完整值只在创建时返回一次，请立即保存到密钥管理工具，不要提交到 Git。
 
 ## 权限说明
@@ -85,7 +86,8 @@ Content-Type: application/json
 | `PATCH` | `/users/:id` | 管理员 | 修改用户 |
 | `GET` | `/team-members` | 已认证 | 获取可分配任务的启用成员 |
 | `GET` | `/api-keys` | 已认证 | 获取自己的 API Key 列表 |
-| `POST` | `/api-keys` | 已认证 | 创建 API Key |
+| `POST` | `/api-keys` | 已认证 | 创建 API Key，可限定到指定项目 |
+| `PATCH` | `/api-keys/:id` | Key 所有人 | 修改 Key 的名称和项目范围 |
 | `DELETE` | `/api-keys/:id` | Key 所有人 | 撤销 API Key |
 | `GET` | `/projects` | 已认证 | 获取当前账号可见的项目列表 |
 | `POST` | `/projects` | 已认证 | 创建项目，创建人成为项目管理员 |
@@ -329,6 +331,8 @@ curl "$API_BASE_URL/api-keys" \
       "id": 1,
       "name": "生产环境部署",
       "prefix": "yd_ab12cd34",
+      "scope": "assigned",
+      "projects": [{ "id": 3, "name": "星河商城", "visibility": "team" }],
       "lastUsedAt": null,
       "createdAt": "2026-08-10 09:10:00"
     }
@@ -336,19 +340,23 @@ curl "$API_BASE_URL/api-keys" \
 }
 ```
 
-列表不会返回完整 Key，只返回便于识别的前缀。
+列表不会返回完整 Key，只返回便于识别的前缀。`scope` 为 `all` 时 `projects` 为空数组，表示该 Key 可以访问创建人可见的全部项目；`scope` 为 `assigned` 时，`projects` 列出该 Key 允许访问的项目。
 
 ### 创建 API Key
 
 `POST /api-keys`
 
-`name` 必填，长度为 1～50 个字符。
+| 字段 | 必填 | 规则 |
+| --- | --- | --- |
+| `name` | 是 | 1～50 个字符 |
+| `scope` | 否 | `all`（默认，全部可见项目）或 `assigned`（仅 `projectIds` 中的项目） |
+| `projectIds` | `assigned` 时必填 | 项目 ID 数组，最多 200 个；每个项目都必须对创建人可见 |
 
 ```bash
 curl -X POST "$API_BASE_URL/api-keys" \
   -H 'Authorization: Bearer <JWT_TOKEN>' \
   -H 'Content-Type: application/json' \
-  -d '{"name":"GitHub Actions"}'
+  -d '{"name":"GitHub Actions","scope":"assigned","projectIds":[3]}'
 ```
 
 成功响应 `201`：
@@ -359,10 +367,29 @@ curl -X POST "$API_BASE_URL/api-keys" \
     "id": 2,
     "name": "GitHub Actions",
     "prefix": "yd_1a2b3c4d",
+    "scope": "assigned",
+    "projects": [{ "id": 3, "name": "星河商城", "visibility": "team" }],
     "value": "yd_<完整API_KEY，仅本次返回>"
   }
 }
 ```
+
+> 限定项目的 Key 只能查询和写入 `projectIds` 中的项目：其他项目在 `GET /projects` 中不可见，直接访问返回 `403`。`scope` 为 `assigned` 但没有传 `projectIds` 时返回 `400`。
+
+### 修改 API Key 范围
+
+`PATCH /api-keys/:id`
+
+请求体可按需提交 `name`、`scope`、`projectIds`。把 `scope` 改为 `all` 会清空项目白名单；保持 `assigned` 但不传 `projectIds` 时沿用当前已选项目。
+
+```bash
+curl -X PATCH "$API_BASE_URL/api-keys/2" \
+  -H 'Authorization: Bearer <JWT_TOKEN>' \
+  -H 'Content-Type: application/json' \
+  -d '{"projectIds":[3,5]}'
+```
+
+成功响应 `200`：`{"key": <Key 对象，含 scope 与 projects>}`。
 
 ### 撤销 API Key
 

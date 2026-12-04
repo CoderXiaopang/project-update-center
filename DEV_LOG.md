@@ -149,3 +149,13 @@
 - 修改的主要文件：`server/db.js`、`server/auth.js`、`server/permissions.js`、`server/app.js`、`src/App.jsx`、`src/components/UsersView.jsx`、`src/constants.js`、`src/styles.css`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`、`skill/project-update-center/SKILL.md`。
 - 测试结果：自动化测试 35/35 通过（新增“仅指定项目范围的成员默认只能看到被加入的项目”用例）；Vite 生产构建、Node 语法检查和 `git diff --check` 通过。
 - 尚未解决的问题：账号范围仍只能逐个用户切换，没有批量设置入口；成员调整没有审计日志；NAS 生产入口仍为 HTTP。
+
+## 2026-12-04 11:50:00 +08
+
+- 当前时间：2026-12-04 11:50:00 +08
+- 本次处理的问题：接口文档只能在 GitHub 上看，应用里没有在线文档；API Key 只能继承创建人权限，无法只开放部分项目。
+- 问题原因：应用没有文档路由，只提供 Markdown 文件；`api_keys` 表没有项目范围字段，鉴权时只按用户身份判断。
+- 解决方式：新增 `scripts/build-docs.mjs`，构建时把 `API.md` 渲染成 `dist/docs/index.html`，应用内 `/docs` 可直接访问，侧边栏和 API Key 页面加入口；`api_keys` 增加 `scope` 字段与 `api_key_projects` 白名单表，鉴权时先取用户项目角色、再按 Key 白名单过滤，创建和修改 Key 支持 `scope`/`projectIds`，前端可勾选允许访问的项目。
+- 修改的主要文件：`server/db.js`、`server/auth.js`、`server/permissions.js`、`server/app.js`、`src/App.jsx`、`src/components/ApiKeysView.jsx`、`src/components/Sidebar.jsx`、`src/styles.css`、`scripts/build-docs.mjs`、`package.json`、`test/api.test.js`、`API.md`、`README.md`、`README.en.md`、`skill/project-update-center/SKILL.md`。
+- 测试结果：自动化测试 36/36 通过（新增 API Key 项目范围用例）；`npm run build` 通过并生成接口文档页；本地起服务验证 `/docs` 301 跳转到 `/docs/` 后返回 200，内容含“项目成员接口”等章节；`git diff --check` 通过。
+- 尚未解决的问题：接口文档是构建时快照，修改 `API.md` 后需要重新构建才更新；Key 白名单调整没有审计日志。

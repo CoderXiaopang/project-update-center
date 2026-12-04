@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"vite --host 0.0.0.0\" \"tsx watch server/index.js\"",
-    "build": "vite build",
+    "build": "vite build && node scripts/build-docs.mjs",
+    "docs": "node scripts/build-docs.mjs",
     "start": "node server/index.js",
     "test": "node --test test/*.test.js"
   },
@@ -22,6 +23,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.7.0",
     "concurrently": "^9.2.1",
+    "marked": "^18.4.0",
     "supertest": "^7.1.4",
     "tsx": "^4.20.5",
     "vite": "^7.1.2"

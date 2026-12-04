@@ -19,6 +19,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .brand-mark.large { width: 52px; height: 52px; margin: 0 auto 24px; border-radius: 14px; }
 .primary-nav { display: grid; gap: 5px; padding: 8px 14px; }
 .primary-nav button, .project-list button { width: 100%; height: 46px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: 9px; background: transparent; color: #50586c; text-align: left; padding: 0 14px; font-size: 14px; transition: 180ms ease; }
+.primary-nav a { width: 100%; height: 46px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: 9px; color: #50586c; padding: 0 14px; font-size: 14px; text-decoration: none; transition: 180ms ease; }
+.primary-nav a:hover { background: #f0f1f7; color: var(--text); }
 .primary-nav button:hover, .project-list button:hover { background: #f0f1f7; color: var(--text); }
 .primary-nav button.active, .project-list button.active { color: #3730ca; background: #eef0ff; font-weight: 600; }
 .project-section { margin-top: 18px; padding: 0 14px; overflow: hidden; }
@@ -190,6 +192,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .scope-note { color: #858c9d; font-size: 12px; }
 .page-error { max-width: 1100px; margin: 0 auto 16px; }
 .management-page .table-card table { min-width: 880px; }
+.key-card > div { flex: 1 1 auto; min-width: 0; }
+.key-card .table-action { flex: 0 0 auto; margin-left: auto; }
+.key-card .danger-icon { margin-left: 0; }
+.key-scope { color: #4338ca !important; }
+.doc-link { margin-left: 8px; color: #4338ca; font-weight: 600; white-space: nowrap; }
+.project-picker { border: 0; padding: 0; margin: 0; }
+.project-picker legend { color: #4b5365; font-size: 12px; font-weight: 600; margin-bottom: 9px; }
+.project-picker-list { display: grid; gap: 6px; max-height: 260px; overflow: auto; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: #fbfcfe; }
+.project-picker-item { display: flex !important; align-items: center; gap: 8px !important; min-height: 36px; padding: 0 8px; border-radius: 7px; font-weight: 500 !important; cursor: pointer; }
+.project-picker-item:hover { background: #f3f2ff; }
+.project-picker-item input { width: 16px; height: 16px; min-height: 0; }
 @media (max-width: 760px) {
   .modal-tabs { padding: 12px 18px 0; }
   .modal-tabs button { flex: 1; justify-content: center; min-height: 44px; }

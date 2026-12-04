@@ -397,6 +397,46 @@ describe('项目更新中心 API', { concurrency: false }, () => {
     assert.equal((await request(app).delete(`/api/projects/${memberOwnedProjectId}`).set('Authorization', `Bearer ${memberToken}`)).status, 204);
   });
 
+  test('API Key 可以限定到指定项目', async () => {
+    const first = await request(app).post('/api/projects').set('Authorization', `Bearer ${token}`).send({ name: 'Key 范围项目 A' });
+    const second = await request(app).post('/api/projects').set('Authorization', `Bearer ${token}`).send({ name: 'Key 范围项目 B' });
+    const firstId = first.body.project.id;
+    const secondId = second.body.project.id;
+
+    const invalid = await request(app).post('/api/api-keys').set('Authorization', `Bearer ${token}`).send({ name: '缺少项目', scope: 'assigned' });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.body.error, '限定项目的 API Key 至少需要选择一个项目');
+
+    const created = await request(app).post('/api/api-keys').set('Authorization', `Bearer ${token}`).send({ name: '限定 Key', scope: 'assigned', projectIds: [firstId] });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.key.scope, 'assigned');
+    assert.deepEqual(created.body.key.projects.map((project) => project.id), [firstId]);
+    const keyValue = created.body.key.value;
+    const keyId = created.body.key.id;
+
+    const listed = await request(app).get('/api/projects').set('Authorization', `Bearer ${keyValue}`);
+    assert.deepEqual(listed.body.projects.map((project) => project.id), [firstId]);
+    assert.equal((await request(app).get(`/api/projects/${secondId}`).set('Authorization', `Bearer ${keyValue}`)).status, 403);
+    assert.equal((await request(app).post(`/api/projects/${firstId}/updates`).set('Authorization', `Bearer ${keyValue}`).send({ type: 'docs', title: '限定范围内提交' })).status, 201);
+    assert.equal((await request(app).post(`/api/projects/${secondId}/updates`).set('Authorization', `Bearer ${keyValue}`).send({ type: 'docs', title: '越界提交' })).status, 403);
+
+    const updated = await request(app).patch(`/api/api-keys/${keyId}`).set('Authorization', `Bearer ${token}`).send({ projectIds: [secondId] });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.body.key.projects.map((project) => project.id), [secondId]);
+    assert.equal((await request(app).post(`/api/projects/${firstId}/updates`).set('Authorization', `Bearer ${keyValue}`).send({ type: 'docs', title: '旧范围提交' })).status, 403);
+    assert.equal((await request(app).post(`/api/projects/${secondId}/updates`).set('Authorization', `Bearer ${keyValue}`).send({ type: 'docs', title: '新范围提交' })).status, 201);
+
+    const broadened = await request(app).patch(`/api/api-keys/${keyId}`).set('Authorization', `Bearer ${token}`).send({ scope: 'all' });
+    assert.equal(broadened.status, 200);
+    assert.equal(broadened.body.key.scope, 'all');
+    assert.deepEqual(broadened.body.key.projects, []);
+    assert.equal((await request(app).post(`/api/projects/${firstId}/updates`).set('Authorization', `Bearer ${keyValue}`).send({ type: 'docs', title: '恢复全范围提交' })).status, 201);
+    assert.equal((await request(app).get(`/api/projects/${secondId}`).set('Authorization', `Bearer ${keyValue}`)).status, 200);
+
+    await request(app).delete(`/api/projects/${firstId}`).set('Authorization', `Bearer ${token}`);
+    await request(app).delete(`/api/projects/${secondId}`).set('Authorization', `Bearer ${token}`);
+  });
+
   test('无认证请求会被拒绝', async () => {
     const response = await request(app).get('/api/projects');
     assert.equal(response.status, 401);

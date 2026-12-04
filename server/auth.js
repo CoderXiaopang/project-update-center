@@ -22,15 +22,17 @@ export function authenticate(req, res, next) {
 
   try {
     let user;
+    let apiKey = null;
     let via = 'web';
     if (value.startsWith('yd_')) {
       const key = db.prepare(`
-        SELECT api_keys.id AS key_id, users.* FROM api_keys
+        SELECT api_keys.id AS key_id, api_keys.scope AS key_scope, users.* FROM api_keys
         JOIN users ON users.id = api_keys.user_id
         WHERE api_keys.key_hash = ? AND api_keys.revoked_at IS NULL
       `).get(hashApiKey(value));
       if (!key) throw new Error('invalid key');
       user = key;
+      apiKey = { id: key.key_id, scope: key.key_scope };
       via = 'api';
       db.prepare("UPDATE api_keys SET last_used_at = datetime('now') WHERE id = ?").run(key.key_id);
     } else {
@@ -39,6 +41,7 @@ export function authenticate(req, res, next) {
     }
     if (!user || user.status !== 'active') return res.status(403).json({ error: '账号已停用' });
     req.user = user;
+    req.apiKey = apiKey;
     req.authVia = via;
     next();
   } catch {

@@ -14,6 +14,8 @@ A self-hosted project changelog platform for tracking features, bug fixes, impro
 - Create, edit, and delete update records with author-aware permissions
 - Manage users and account status as an administrator
 - Authenticate with JWTs or revocable API keys
+- Limit each API key to specific projects so scripts only reach what they need
+- Ship a built-in `/docs` API reference page with the app
 - Protect the current project version when backfilling older releases
 - Persist data in SQLite and deploy with Docker Compose
 - Use the bundled Codex Skill for Git project detection, project creation, type-aware writing, and commit deduplication

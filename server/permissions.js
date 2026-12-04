@@ -32,9 +32,32 @@ export function hasProjectRole(user, project, minimum) {
   return Boolean(role) && ROLE_LEVEL[role] >= ROLE_LEVEL[minimum];
 }
 
-export function projectAccess(user, projectId) {
+export function apiKeyProjectAllowed(req, projectId) {
+  if (!req?.apiKey) return true;
+  if (req.apiKey.scope !== 'assigned') return true;
+  return Boolean(db.prepare('SELECT 1 AS allowed FROM api_key_projects WHERE api_key_id = ? AND project_id = ?').get(req.apiKey.id, projectId));
+}
+
+export function apiKeyProjects(apiKeyId) {
+  return db.prepare(`
+    SELECT projects.id, projects.name, projects.visibility
+    FROM api_key_projects
+    JOIN projects ON projects.id = api_key_projects.project_id
+    WHERE api_key_projects.api_key_id = ?
+    ORDER BY projects.name COLLATE NOCASE
+  `).all(apiKeyId);
+}
+
+export function requestProjectRole(req, project) {
+  const role = effectiveProjectRole(req.user, project);
+  if (!role) return null;
+  if (!apiKeyProjectAllowed(req, project.id)) return null;
+  return role;
+}
+
+export function projectAccess(req, projectId) {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
-  return { project: project || null, role: effectiveProjectRole(user, project) };
+  return { project: project || null, role: project ? requestProjectRole(req, project) : null };
 }
 
 export function projectMemberCount(projectId) {
@@ -63,7 +86,7 @@ export function listProjectMembers(projectId) {
 
 export function requireProject(minimum) {
   return (req, res, next) => {
-    const { project, role } = projectAccess(req.user, req.params.id);
+    const { project, role } = projectAccess(req, req.params.id);
     if (!project) return res.status(404).json({ error: '项目不存在' });
     if (!role) return res.status(403).json({ error: ACCESS_DENIED });
     if (ROLE_LEVEL[role] < ROLE_LEVEL[minimum]) return res.status(403).json({ error: READ_ONLY });
@@ -74,7 +97,7 @@ export function requireProject(minimum) {
 }
 
 export function ensureRowProjectAccess(req, res, projectId, minimum) {
-  const { project, role } = projectAccess(req.user, projectId);
+  const { project, role } = projectAccess(req, projectId);
   if (!project) {
     res.status(404).json({ error: '所属项目不存在' });
     return null;

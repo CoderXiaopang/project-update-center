@@ -78,6 +78,13 @@ function ensureUserColumns() {
   }
 }
 
+function ensureApiKeyColumns() {
+  const columns = db.prepare('PRAGMA table_info(api_keys)').all().map((column) => column.name);
+  if (!columns.includes('scope')) {
+    db.exec("ALTER TABLE api_keys ADD COLUMN scope TEXT NOT NULL DEFAULT 'all' CHECK(scope IN ('all', 'assigned'));");
+  }
+}
+
 export function initializeDatabase() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -97,10 +104,20 @@ export function initializeDatabase() {
       name TEXT NOT NULL,
       prefix TEXT NOT NULL,
       key_hash TEXT NOT NULL UNIQUE,
+      scope TEXT NOT NULL DEFAULT 'all' CHECK(scope IN ('all', 'assigned')),
       last_used_at TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       revoked_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS api_key_projects (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      api_key_id INTEGER NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      UNIQUE(api_key_id, project_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_api_key_projects_key ON api_key_projects(api_key_id);
 
     CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -159,6 +176,7 @@ export function initializeDatabase() {
 
   ensureProjectColumns();
   ensureUserColumns();
+  ensureApiKeyColumns();
   mergeDuplicateProjects();
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name_unique ON projects(lower(trim(name)));');
   db.exec(`
@@ -176,5 +194,5 @@ export function initializeDatabase() {
 }
 
 export function resetDatabaseForTests() {
-  db.exec('DELETE FROM todos; DELETE FROM updates; DELETE FROM project_members; DELETE FROM projects; DELETE FROM api_keys; DELETE FROM users;');
+  db.exec('DELETE FROM todos; DELETE FROM updates; DELETE FROM project_members; DELETE FROM api_key_projects; DELETE FROM projects; DELETE FROM api_keys; DELETE FROM users;');
 }

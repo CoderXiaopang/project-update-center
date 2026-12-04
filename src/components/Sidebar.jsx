@@ -1,4 +1,4 @@
-import { BookOpen, Braces, ChevronDown, FolderKanban, Lock, LogOut, Menu, Plus, Settings, Users, X } from 'lucide-react';
+import { BookOpen, Braces, ChevronDown, FileText, FolderKanban, Lock, LogOut, Menu, Plus, Settings, Users, X } from 'lucide-react';
 
 function Initial({ name }) { return <span className="project-initial">{name.slice(0, 1).toUpperCase()}</span>; }
 
@@ -14,6 +14,7 @@ export default function Sidebar({ projects, selectedId, onSelect, onCreate, user
           <button className={view === 'dashboard' ? 'active' : ''} onClick={() => navigate('dashboard')}><FolderKanban size={19} />全部项目</button>
           {user.role === 'admin' ? <button className={view === 'users' ? 'active' : ''} onClick={() => navigate('users')}><Users size={19} />用户管理</button> : null}
           <button className={view === 'apiKeys' ? 'active' : ''} onClick={() => navigate('apiKeys')}><Braces size={19} />API Key</button>
+          <a href="/docs" target="_blank" rel="noreferrer"><FileText size={19} />接口文档</a>
         </nav>
         <div className="project-section">
           <div className="nav-heading"><span>我的项目</span><span>{projects.length}</span></div>
